@@ -4,7 +4,7 @@ Cotizador comercial independiente, preparado para Vercel. Interfaz en español, 
 
 ## Abrir localmente
 
-Desde esta carpeta: `npm start`. Abrir http://localhost:4173.
+Desde `bogati-brain-web`, usar `npm run dev` y entrar a **Horeca** en http://localhost:3000 con una cuenta habilitada. El proceso del cotizador escucha en 4173 y valida las solicitudes internas de Bogati Brain.
 
 La configuración y cotizaciones se guardan en `data/state.json`, en el servidor; el borrador se conserva en el navegador. Mantener un respaldo de `data/`. Este servidor local escucha solo en la computadora donde se ejecuta. No implica sincronización con otros equipos.
 
@@ -24,7 +24,7 @@ La configuración y cotizaciones se guardan en `data/state.json`, en el servidor
 
 ## Configuración y concurrencia
 
-Todos los usuarios con acceso pueden editar. Los cambios se guardan explícitamente. Se rechaza un guardado si otra persona cambió la versión desde su lectura; actualizar antes de reintentar. Antes de emitir también se comprueba que el precio corresponda a la versión vigente. Importación/exportación JSON con validación; importación requiere guardar para aplicarse.
+El acceso a Horeca se concede por cuenta desde **Configuración → Acceso**. Básico permite cotizar, emitir, generar listas de precios y revisar el historial. Editar añade el configurador en **Configuración → Cotizador Horeca**. Los cambios se guardan explícitamente. Se rechaza un guardado si otra persona cambió la versión desde su lectura. Antes de emitir se comprueba que el precio corresponda a la versión vigente. La importación JSON requiere guardar para aplicarse.
 
 ## Desplegar en Vercel
 
@@ -32,7 +32,8 @@ El proyecto incluye `vercel.json`, recursos públicos y la función `/api`. Impo
 
 Configurar estas variables de entorno antes de usarlo en producción:
 
-- `APP_PASSWORD`: clave de acceso compartida del equipo. En Vercel el servicio permanece bloqueado sin esta clave.
+- `HORECA_BRIDGE_SECRET`: secreto privado con el mismo valor en los proyectos de Bogati Brain y Horeca. El servidor del cotizador lo usa para validar las solicitudes procedentes del servidor de Brain.
+- En Bogati Brain, configurar `HORECA_URL` con la dirección HTTPS del cotizador. Si ya existe `NEXT_PUBLIC_HORECA_URL`, se admite como alternativa.
 - `SUPABASE_URL`: URL del proyecto de Supabase.
 - `SUPABASE_SECRET_KEY`: clave privada del servidor (`sb_secret_...`). Como alternativa, se admite `SUPABASE_SERVICE_ROLE_KEY` para una clave JWT heredada. Nunca usar un prefijo `NEXT_PUBLIC_` para estas claves.
 
@@ -40,7 +41,7 @@ Ejecutar primero `supabase/migrations/202610200001_horeca.sql` en el SQL Editor.
 
 El adaptador de Redis anterior se conserva como alternativa cuando no se configura Supabase. Sin almacenamiento remoto configurado, Vercel no permite operar para evitar guardar en un disco temporal. En desarrollo local se mantiene `data/state.json`.
 
-La contraseña del equipo es el acceso inicial; las cuentas individuales y la auditoría por vendedor siguen pendientes. El historial se obtiene completo y necesitará paginación cuando aumente el volumen. La instalación local no migra automáticamente sus documentos o precios a Supabase: el proyecto nuevo inicia con los valores del catálogo de fábrica; se puede importar un respaldo de configuración y guardarlo.
+El historial se obtiene completo para las cuentas habilitadas y necesitará paginación cuando aumente el volumen. La instalación local no migra automáticamente sus documentos o precios a Supabase. El proyecto nuevo inicia con los valores del catálogo de fábrica y permite importar un respaldo de configuración.
 
 La conexión real y el SQL se verifican después de configurar las variables y desplegar. Las pruebas locales del adaptador usan respuestas simuladas y no confirman por sí solas el acceso a una base remota.
 

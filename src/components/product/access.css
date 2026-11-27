@@ -1,0 +1,37 @@
+.access-page{width:100%;height:100%;overflow:auto;padding:28px clamp(16px,4vw,52px);color:#28241f;background:#fff}
+.access-heading,.access-panel>header{display:flex;align-items:center;justify-content:space-between;gap:14px}
+.access-heading{margin-bottom:24px}
+.access-heading h1{margin:0;font-size:26px;letter-spacing:-.7px;font-weight:650}
+.access-heading p,.access-panel header p,.access-help{margin:5px 0 0;color:#6d6258;font-size:13px}
+.access-primary,.access-secondary{display:inline-flex;align-items:center;justify-content:center;gap:8px;padding:9px 13px;border-radius:8px;font-size:13px;font-weight:600;cursor:pointer}
+.access-primary{background:#fff0e5;color:#8b4018}
+.access-secondary{background:#f5f3f1;color:#504941}
+.access-page button:disabled{opacity:.55;cursor:default}
+.access-panel,.access-empty{padding:18px;border:1px solid #eee9e3;border-radius:10px;margin-bottom:18px}
+.access-panel h2{font-size:17px;font-weight:650;margin:0}
+.access-page fieldset{padding:0;margin:14px 0 0;border:0;min-width:0}
+.access-fields{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(220px,100%),1fr));gap:14px;margin-bottom:16px}
+.access-fields label{display:grid;gap:6px;color:#4d443c;font-size:13px;font-weight:550}
+.access-fields input,.access-fields select{width:100%;min-height:37px;padding:7px 9px;border:1px solid #e7e1db;border-radius:7px;background:white;color:#28241f}
+.access-checkbox{display:flex;align-items:center;gap:8px;margin:0 0 16px;font-size:13px}
+.access-fields .access-checkbox{display:flex;align-self:center;margin:0}
+.access-table{overflow:auto;border:1px solid #eee9e3;border-radius:10px}
+.access-table table{width:100%;border-collapse:collapse;text-align:left;font-size:13px;white-space:nowrap}
+.access-table th,.access-table td{padding:10px 12px;border-bottom:1px solid #f0ece8}
+.access-table thead{background:#faf8f6;color:#60574f}
+.access-table th{font-weight:600}
+.access-table tbody tr:last-child>*{border-bottom:0}
+.access-role{display:inline-block;padding:3px 8px;border-radius:6px;background:#f4f2ef;color:#56514b}
+.access-role.admin{background:#fff0e5;color:#8b4018}
+.access-row-actions{display:flex;gap:4px;justify-content:flex-end}
+.access-icon{display:grid;place-items:center;color:#625750;width:34px;height:34px;border-radius:7px;cursor:pointer}
+.access-icon:hover,.access-icon:focus-visible{background:#f7f3ef}
+.access-help{margin-bottom:12px}
+.access-error,.access-notice{font-size:13px;margin:0 0 12px}
+.access-error{color:#a12324}
+.access-notice{color:#2d6742}
+.access-sr{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+.access-shared{margin-top:22px;border-top:1px solid #eee9e3;padding-top:14px}
+.access-shared summary{cursor:pointer;color:#60574f;font-size:13px}
+.login-access-option{display:block;margin:12px auto 0;color:#854622;font-size:13px;cursor:pointer}
+@media(max-width:560px){.access-page{padding-top:18px}.access-heading{align-items:flex-start}.access-primary{white-space:nowrap}.access-fields{grid-template-columns:1fr}}

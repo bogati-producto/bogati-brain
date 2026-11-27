@@ -1,4 +1,4 @@
-export const regionColors=['#bda0ff','#64dace','#73b9ff','#f3bd83','#ed91bb','#91bda7','#b7c8ed','#d3aeec'];
+export const regionColors=['#ad5b32','#537d73','#5c7891','#a27842','#9a6281','#677856','#647797','#8b6e96'];
 export function neuralMap(data){
  const files=data.nodes.filter(n=>n.id!=='BOGATI_BRAIN');
  const groups=[...new Set(files.map(n=>n.group))].sort();

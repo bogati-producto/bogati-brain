@@ -1,0 +1,9 @@
+.product-section,.horeca-section{height:100%;min-height:0;background:#f6f5f8;color:#272331;display:flex;flex-direction:column;overflow:auto}
+.app-panel .horeca-section{overflow:hidden;background:#fafafa;color:#242424}
+.app-panel .horeca-section .horeca-frame{width:100%;min-height:0;flex:1 1 0;border:0}
+.horeca-toolbar{display:flex;justify-content:flex-end;padding:5px clamp(14px,2.6vw,32px);background:#fff;border-bottom:1px solid #eae2da}
+.horeca-toolbar a{display:inline-flex;align-items:center;gap:4px;padding:3px 6px;border-radius:6px;color:#6e6259;font-size:11px}
+.horeca-toolbar a:hover{background:#fff1e7;color:#a74917}
+.section-navigation .horeca-submenu button:disabled{color:#786d63;opacity:.72;background:transparent;cursor:default}
+.horeca-submenu small{display:block;font-size:9px}
+.section-header{padding:20px 24px;background:white;border-bottom:1px solid #e4e0e9}.section-header h1{font-size:24px;margin:0 0 12px}.section-header nav{display:flex;gap:8px;flex-wrap:wrap}.section-header button,.product-tools button,.section-pending button{padding:10px 14px;border:1px solid #ded7e7;border-radius:8px;background:white;color:#45345c;cursor:pointer}.section-header button[aria-current]{background:#67468e;color:white}.product-tools{padding:10px 24px}.product-section .recipes-workspace{flex:1;min-height:0}.product-section .embedded-recipes .rc-sections{display:none}.section-pending{padding:32px;max-width:760px}.section-pending p{margin:16px 0;line-height:1.6}.horeca-section iframe{border:0;flex:1;width:100%;min-height:70vh}.section-header a{color:#67468e}@media(max-width:640px){.section-header{padding:14px}.section-header nav{display:grid;grid-template-columns:1fr 1fr}.section-pending{padding:20px}}

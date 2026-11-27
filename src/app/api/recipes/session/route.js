@@ -1,0 +1,40 @@
+import {currentAccess} from '../../../../lib/recipe-access-provider.mjs';
+import {checkRecipePassword,horecaPermission,issueRecipeSession,sameOrigin,loginAllowed,recipeSession} from '../../../../lib/recipe-auth.mjs';
+import {accountEmail,checkAccountPassword} from '../../../../lib/recipe-users.mjs';
+import {RecipeError,recipeBody,recipeFailure} from '../../../../lib/recipe-errors.mjs';
+
+export const runtime='nodejs';
+const headers={'Cache-Control':'no-store'};
+const sessionData=session=>session?{role:session.role,actor:session.actor,email:session.email??null,canChangePassword:session.canChangePassword===true,horeca:horecaPermission(session.horeca)}:{role:null};
+const sessionCookie=(token,maxAge,req)=>`recipe_session=${token}; Path=/api/recipes; HttpOnly; SameSite=Strict; Max-Age=${maxAge}${new URL(req.url).protocol==='https:'?'; Secure':''}`;
+
+export async function GET(req){
+ try{return Response.json(sessionData(recipeSession(req,await currentAccess())),{headers});}
+ catch(error){return recipeFailure(error,'session');}
+}
+
+export async function POST(req){
+ try{
+  if(!sameOrigin(req))throw new RecipeError('Origen no autorizado.',403);
+  const body=await recipeBody(req,2000),access=await currentAccess();
+  const current=body.requireEditor===true?recipeSession(req,access):null;
+  if(body.requireEditor===true&&current?.role!=='admin')throw new RecipeError('Se requiere acceso de edición.',403);
+  const email=current?current.email||'':accountEmail(body.email);
+  if(email.length>254||!loginAllowed(email?'user:'+email:'shared'))throw new RecipeError('Espera un minuto antes de reintentar.',429);
+  const verified=email?checkAccountPassword(email,body.password,access):checkRecipePassword(body.password,access);
+  if(!verified||(current&&verified.role!=='admin'))throw new RecipeError('Revisa el correo o la contraseña.',401);
+  const actor=verified.user?.email||current?.actor||(verified.role==='admin'&&typeof body.actor==='string'?body.actor.trim():'Consulta compartida');
+  if(verified.role==='admin'&&!verified.user&&!current&&(typeof body.actor!=='string'||!actor||actor.length>100)){
+   throw new RecipeError('Indica tu nombre como responsable.');
+  }
+  const token=issueRecipeSession(verified,actor);
+  return Response.json({ok:true,...sessionData({role:verified.role,actor,email:verified.user?.email,canChangePassword:verified.user?.canChangePassword,horeca:verified.user?.horeca})},{
+   headers:{...headers,'Set-Cookie':sessionCookie(token,28800,req)},
+  });
+ }catch(error){return recipeFailure(error,'session');}
+}
+
+export async function DELETE(req){
+ if(!sameOrigin(req))return Response.json({error:'Origen inválido'},{status:403,headers});
+ return Response.json({ok:true},{headers:{...headers,'Set-Cookie':sessionCookie('',0,req)}});
+}

@@ -1,0 +1,61 @@
+import {randomUUID} from 'node:crypto';
+import {horecaPermission,matchesPassword,passwordRecord,recipeSession} from './recipe-auth.mjs';
+import {RecipeError} from './recipe-errors.mjs';
+
+export const accountEmail=value=>typeof value==='string'?value.trim().toLowerCase():'';
+const roles=new Set(['admin','viewer']);
+const assert=(condition,message,status)=>{if(!condition)throw new RecipeError(message,status);};
+const validPassword=password=>typeof password==='string'&&password.length>=8&&password.length<=200&&password.trim().length>0;
+const validPhone=phone=>typeof phone==='string'&&/^\+?[\d ().-]{7,30}$/.test(phone.trim())&&phone.replace(/\D/g,'').length>=7;
+const validEmail=email=>email.length<=254&&/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email);
+const credentials=password=>({password:passwordRecord(password),credentialVersion:randomUUID()});
+
+export function publicUsers(access){
+ return (access.users||[]).map(({id,email,phone,role,canChangePassword,horeca})=>({id,email,phone,role,canChangePassword,horeca:horecaPermission(horeca)}));
+}
+
+export function checkAccountPassword(email,password,access){
+ if(!access)return null;
+ const user=access.users?.find(u=>u.email===accountEmail(email));
+ const valid=matchesPassword(password,user?.password||access.admin||access);
+ return user&&valid?{secret:access.secret,role:user.role,user}:null;
+}
+
+export function changeRecipeUsers(access,body,request){
+ const session=recipeSession(request,access);
+ assert(session,'Ingresa nuevamente para continuar.',401);
+ const users=access.users||[];
+ if(body.action==='changeOwnPassword'){
+  const current=users.find(user=>user.id===session.userId);
+  assert(current?.canChangePassword,'El cambio de contraseña no está habilitado para tu cuenta.',403);
+  assert(matchesPassword(body.currentPassword,current.password),'La contraseña actual es incorrecta.',403);
+  assert(validPassword(body.password),'Usa una contraseña de 8 a 200 caracteres.');
+  return {...access,users:users.map(user=>user.id===current.id?{...user,...credentials(body.password)}:user)};
+ }
+ assert(session.role==='admin','Solo Edición puede administrar usuarios.',403);
+ if(body.horeca!==undefined)assert(['none','basic','edit'].includes(body.horeca),'Elige un permiso válido para Horeca.');
+ if(body.action==='createUser'){
+  const email=accountEmail(body.email);
+  assert(validEmail(email)&&validPhone(body.phone),'Ingresa un correo y un teléfono válidos.');
+  assert(roles.has(body.role)&&typeof body.canChangePassword==='boolean','Revisa el rol y el permiso de contraseña.');
+  assert(validPassword(body.password),'Usa una contraseña de 8 a 200 caracteres.');
+  assert(!users.some(user=>user.email===email),'Ya existe un usuario con ese correo.',409);
+  return {...access,users:[...users,{id:randomUUID(),email,phone:body.phone.trim(),role:body.role,canChangePassword:body.canChangePassword,horeca:horecaPermission(body.horeca),...credentials(body.password)}]};
+ }
+ const current=users.find(user=>user.id===body.id);
+ assert(current,'Usuario no encontrado.',404);
+ let changes;
+ if(body.action==='updateUser'){
+  assert(validPhone(body.phone)||(body.phone===''&&!current.phone),'Ingresa un teléfono válido.');
+  assert(roles.has(body.role)&&typeof body.canChangePassword==='boolean','Revisa el rol y el permiso de contraseña.');
+  assert(current.id!==session.userId||body.role===session.role,'Pide a otro editor que cambie tu rol.',409);
+  changes={phone:body.phone.trim(),role:body.role,canChangePassword:body.canChangePassword,horeca:body.horeca??horecaPermission(current.horeca)};
+  if(current.role!==body.role)changes.credentialVersion=randomUUID();
+ }else if(body.action==='resetUserPassword'){
+  assert(validPassword(body.password),'Usa una contraseña de 8 a 200 caracteres.');
+  changes=credentials(body.password);
+ }else{
+  throw new RecipeError('Acción de acceso desconocida.');
+ }
+ return {...access,users:users.map(user=>user.id===current.id?{...user,...changes}:user)};
+}
