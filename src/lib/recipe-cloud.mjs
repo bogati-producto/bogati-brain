@@ -1,11 +1,18 @@
 import {RecipeError} from './recipe-errors.mjs';
 export const cloudEnabled=()=>Boolean(process.env.VERCEL||process.env.RECIPE_STORAGE==='supabase');
+export function cloudCredentials(){
+ if(process.env.VERCEL&&!['preview','production'].includes(process.env.VERCEL_ENV))return {url:undefined,key:undefined};
+ const preview=process.env.VERCEL_ENV==='preview'||(!process.env.VERCEL&&Boolean(process.env.BOGATI_PREVIEW_SUPABASE_URL));
+ return preview
+  ?{url:process.env.BOGATI_PREVIEW_SUPABASE_URL,key:process.env.BOGATI_PREVIEW_SUPABASE_SECRET_KEY}
+  :{url:process.env.SUPABASE_URL,key:process.env.SUPABASE_SECRET_KEY||process.env.SUPABASE_SERVICE_ROLE_KEY};
+}
 async function call(query,method='GET',body,fetcher=fetch){
- const url=process.env.BOGATI_PREVIEW_SUPABASE_URL,key=process.env.BOGATI_PREVIEW_SUPABASE_SECRET_KEY;
+ const {url,key}=cloudCredentials();
  if(!url||!key)throw new RecipeError('Falta configurar Supabase para Producto.',503,'supabase_config_missing');
  const headers={apikey:key,'Content-Type':'application/json',Prefer:'return=representation'};
  if(!key.startsWith('sb_secret_'))headers.Authorization='Bearer '+key;
- let response;try{response=await fetcher(url.replace(/\/$/,'')+'/rest/v1/producto_store?'+query,{method,headers,body:body?JSON.stringify(body):undefined,cache:'no-store',signal:AbortSignal.timeout(15000)});}catch{throw new RecipeError('No se pudo conectar con la base de Producto. Actualiza antes de reintentar.',503,'supabase_unreachable');}
+ let response;try{response=await fetcher(url.replace(/\/$/,'')+'/rest/v1/producto_store?'+query,{method,headers,body:body?JSON.stringify(body):undefined,cache:'no-store',signal:AbortSignal.timeout(15000)});}catch{throw new RecipeError('No se pudo conectar con la base de Bogati. Intenta de nuevo.',503,'supabase_unreachable');}
  if(!response.ok)throw new RecipeError('No se pudo acceder a la base de Producto. Revisa su instalación y permisos.',503,'supabase_request_failed');
  return response.json();
 }

@@ -76,6 +76,22 @@ function customerVolumeNote(r){
 function preview(q,isDraft=false){previewQuote=q;const r=q.result,d=q.details;const expires=new Date(q.createdAt);expires.setUTCDate(expires.getUTCDate()+d.validity);$('#preview-body').innerHTML=`<div class="preview-toolbar"><div><b>${isDraft?'Vista previa · borrador':esc(q.number)}</b><div class="preview-help">Elige «Guardar como PDF» en el diálogo de impresión.</div></div><div style="display:flex;gap:8px"><button class="btn" data-action="close-preview">Cerrar</button><button class="btn primary" data-action="print" ${isDraft?'disabled':''}>${icon('print')} Imprimir / Guardar PDF</button></div></div><article class="paper"><div class="paper-header"><div><div class="paper-brand"><img src="./bogati-logo.png" alt="Bogati" width="115" height="94"></div><div class="eyebrow" style="font-size:8px;letter-spacing:2px;margin-top:5px">HELADOS DE PAILA · HORECA</div></div><div class="right"><h2>Cotización</h2><div class="muted">${isDraft?'BORRADOR · SIN EMITIR':esc(q.number)}</div></div></div><div class="paper-meta"><div><b>${esc(q.business)}</b><br>${!d.anonymous&&d.client?`Cliente: ${esc(d.client)}<br>`:''}${!d.anonymous&&d.taxId?`RUC / cédula: ${esc(d.taxId)}<br>`:''}${r.mode!=='none'?'Entrega: '+esc(r.city)+'<br>':''}Volumen: ${liters(r.volume)} L · Rango: ${esc(r.range||'Sin mínimo')}</div><div class="right">Fecha: ${date(q.createdAt)}<br>Válida hasta: ${date(expires)}<br>Moneda: USD<br>${r.mode==='spread'?'Tarifa por volumen':''}</div></div><table><thead><tr><th>Sabor / categoría</th><th class="right">Present.</th><th class="right">Cant.</th><th class="right">Precio / L<br>sin / con IVA</th><th class="right">Balde<br>con IVA</th><th class="right">Subtotal sin IVA</th><th class="right">Subtotal con IVA</th></tr></thead><tbody>${r.rows.map(x=>`<tr><td><b>${esc(x.flavor)}</b><br><span style="color:#8b827b">${esc(x.category)}</span></td><td class="right">${liters(x.liters)} L</td><td class="right">${x.qty}</td><td class="right">${money(x.net/x.volume)}<br><b>${money(x.gross/x.volume)}</b></td><td class="right">${money(x.unit)}</td><td class="right">${money(x.net)}</td><td class="right"><b>${money(x.gross)}</b></td></tr>`).join('')}${r.mode==='fixed'?`<tr><td colspan="5">Envío · ${esc(r.city)}</td><td class="right">${money(r.net-r.productNet)}</td><td class="right">${money(r.freight)}</td></tr>`:''}</tbody></table>${customerVolumeNote(r)}<div style="font-size:9px;color:#9b9188;margin-top:9px">Los subtotales incluyen el ajuste de centavos del cálculo total. El precio unitario se muestra redondeado.</div><div class="paper-totals"><div class="mini-row"><span>Subtotal sin IVA</span><b>${money(r.net)}</b></div><div class="mini-row"><span>IVA ${r.iva}%</span><b>${money(r.tax)}</b></div><div class="mini-row grand"><span style="color:inherit">TOTAL CON IVA</span><b>${money(r.total)}</b></div></div><div class="paper-terms">${d.payment?'<b>Condiciones de pago:</b> '+esc(d.payment)+'<br>':''}${d.notes?'<b>Observaciones:</b> '+esc(d.notes)+'<br>':''}${d.seller?'Atendido por '+esc(d.seller):''}${d.seller&&d.contact?' · ':''}${esc(d.contact)}</div></article>`;if(!$('#preview').open)$('#preview').showModal();}
 async function issue(){if(busy)return;busy=true;renderQuote();try{const q=await api('quotes','POST',{...draft,configRevision:cfg.revision});quotes.unshift(q);preview(q);toast('Cotización emitida y guardada.');}catch(e){toast(e.message);}finally{busy=false;renderQuote();}}
 async function refresh(){const data=await api('state');cfg=data.config;quotes=data.quotes;storage=data.storage;mode=data.mode;editable=clone(cfg);dirty=false;if(mode!=='edit'&&tab==='config')tab='quote';}
+function renderStandaloneLogin(){
+ $('#app').innerHTML=`<form class="card login" id="login-form"><div class="logo"><img src="./bogati-logo.png" alt="Bogati" width="150" height="122"></div><h1>Espacio comercial</h1><label for="password">Clave de acceso</label><input id="password" type="password" autocomplete="current-password" required><button class="btn primary full">Ingresar</button><div id="login-error" class="muted" role="alert"></div></form>`;
+ $('#login-form').onsubmit=async event=>{
+  event.preventDefault();
+  const submit=event.currentTarget.querySelector('button');
+  submit.disabled=true;
+  try{
+   await api('login','POST',{password:$('#password').value});
+   await init();
+  }catch(error){
+   $('#login-error').textContent=error.message;
+  }finally{
+   submit.disabled=false;
+  }
+ };
+}
 async function init(){
  try{
   await refresh();
@@ -84,6 +100,7 @@ async function init(){
   shell();
   if(requestedView){const view=requestedView;requestedView=null;await selectView(view);}
  }catch(error){
+  if(!parentOrigin&&error.status===401){renderStandaloneLogin();return;}
   const denied=error.status===401||error.status===403;
   $('#app').innerHTML=`<div class="card login"><h1>${denied?'Acceso a Horeca':'No pudimos cargar los datos'}</h1><p>${esc(error.message)}</p>${denied?'':'<button class="btn" onclick="location.reload()">Reintentar</button>'}</div>`;
  }

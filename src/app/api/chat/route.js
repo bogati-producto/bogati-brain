@@ -1,3 +1,3 @@
 export async function POST(){
- return Response.json({reply:'Vista previa con datos de demostración.'},{headers:{'Cache-Control':'no-store'}});
+ return Response.json({reply:'Cerebro está deshabilitado.'},{status:410,headers:{'Cache-Control':'no-store'}});
 }

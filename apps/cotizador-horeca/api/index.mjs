@@ -1,19 +1,43 @@
-import {randomUUID} from 'node:crypto';
+import {createHmac,randomUUID,timingSafeEqual} from 'node:crypto';
 import {transact,storageMode} from '../lib/store.mjs';
 import {bridgePermission,bridgeSecret} from '../lib/bridge.mjs';
-import {validateConfig,quoteSnapshot} from '../public/engine.mjs';
+import {quoteOperations} from '../lib/operations.mjs';
+const productionPassword=()=>process.env.VERCEL_ENV==='production'?process.env.APP_PASSWORD:null;
+const signature=(key,day)=>createHmac('sha256',key).update('bogati:'+day).digest('hex');
+function standaloneAuthorized(request,key){
+ if(!key)return false;
+ const session=request.headers.cookie?.match(/(?:^|;\s*)bogati_session=(\d+)\.([a-f0-9]{64})(?:;|$)/);
+ if(!session)return false;
+ const day=Number(session[1]);
+ return Math.abs(Math.floor(Date.now()/86400000)-day)<=1
+  &&timingSafeEqual(Buffer.from(session[2]),Buffer.from(signature(key,day)));
+}
 async function body(req){if(req.body&&typeof req.body==='object')return req.body;if(typeof req.body==='string'){try{return JSON.parse(req.body);}catch{throw Error('Datos inválidos.');}}let s='';for await(const chunk of req){s+=chunk;if(s.length>1000000){const e=Error('El archivo es demasiado grande.');e.status=413;throw e;}}try{return JSON.parse(s);}catch{throw Error('Datos inválidos.');}}
 export default async function handler(req,res){
  res.setHeader('Cache-Control','no-store');res.setHeader('Content-Type','application/json; charset=utf-8');
  const send=(status,data)=>{res.statusCode=status;res.end(JSON.stringify(data));};
  try{const route=new URL(req.url,'http://localhost').pathname;
  if(req.method!=='GET'&&req.headers.origin&&req.headers.origin!==`http://${req.headers.host}`&&req.headers.origin!==`https://${req.headers.host}`)return send(403,{error:'Origen no permitido.'});
- const mode=bridgePermission(bridgeSecret(),req.headers['x-horeca-bridge'],req.method,route);
+ const key=productionPassword();
+ if(route==='/api/login'&&req.method==='POST'&&key){
+  const {password}=await body(req);
+  const given=Buffer.from(typeof password==='string'?password:'');
+  const expected=Buffer.from(key);
+  if(given.length!==expected.length||!timingSafeEqual(given,expected)){
+   await new Promise(resolve=>setTimeout(resolve,700));
+   return send(401,{error:'Clave incorrecta.'});
+  }
+  const day=Math.floor(Date.now()/86400000);
+  res.setHeader('Set-Cookie',`bogati_session=${day}.${signature(key,day)}; HttpOnly; SameSite=Strict; Path=/; Max-Age=86400; Secure`);
+  return send(200,{ok:true});
+ }
+ const mode=bridgePermission(bridgeSecret(),req.headers['x-horeca-bridge'],req.method,route)
+  ||(standaloneAuthorized(req,key)?'edit':null);
  if(!mode)return send(401,{error:'Ingresa desde Bogati Brain con una cuenta habilitada para Horeca.'});
- if(route==='/api/state'&&req.method==='GET')return send(200,await transact(s=>({value:{config:s.config,quotes:s.quotes,storage:storageMode(),mode}})));
+ if(route==='/api/state'&&req.method==='GET')return send(200,await quoteOperations.state(transact,mode,storageMode()));
  if(route==='/api/config'&&req.method==='PUT'&&mode!=='edit')return send(403,{error:'Tu cuenta no puede editar el cotizador.'});
- if(route==='/api/config'&&req.method==='PUT'){const c=await body(req);validateConfig(c);return send(200,await transact(s=>{if(c.revision!==s.config.revision){const e=Error('La configuración cambió en otro equipo. Recarga antes de guardar.');e.status=409;throw e;}s.config={...c,revision:c.revision+1,discounts:{enabled:false}};return {write:true,value:s.config};}));}
- if(route==='/api/quotes'&&req.method==='POST'){const d=await body(req);return send(201,await transact(s=>{if(d.configRevision!==s.config.revision){const e=Error('Los precios cambiaron. Actualiza antes de emitir.');e.status=409;throw e;}const q={...quoteSnapshot(s.config,d),id:randomUUID(),number:`BGT-${new Date().getUTCFullYear()}-${String(s.quotes.length+1).padStart(5,'0')}`,createdAt:new Date().toISOString()};s.quotes.unshift(q);return {write:true,value:q};}));}
+ if(route==='/api/config'&&req.method==='PUT')return send(200,await quoteOperations.config(transact,await body(req)));
+ if(route==='/api/quotes'&&req.method==='POST')return send(201,await quoteOperations.quotes(transact,await body(req)));
  return send(404,{error:'Ruta no encontrada.'});
  }catch(e){
   const status=e.status||400;

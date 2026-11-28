@@ -1,7 +1,11 @@
 import {readFile} from 'node:fs/promises';
 import path from 'node:path';
 import {bridgeSecret,createBridgeHeader} from '../../../../../../apps/cotizador-horeca/lib/bridge.mjs';
+import {quoteOperations} from '../../../../../../apps/cotizador-horeca/lib/operations.mjs';
+import {supabaseTransaction} from '../../../../../../apps/cotizador-horeca/lib/supabase-store.mjs';
+import {seed} from '../../../../../../apps/cotizador-horeca/public/engine.mjs';
 import {currentAccess} from '../../../../../lib/recipe-access-provider.mjs';
+import {cloudCredentials,cloudEnabled} from '../../../../../lib/recipe-cloud.mjs';
 import {horecaPermission,recipeSession,sameOrigin} from '../../../../../lib/recipe-auth.mjs';
 import {RecipeError,recipeBody,recipeFailure} from '../../../../../lib/recipe-errors.mjs';
 
@@ -30,6 +34,20 @@ async function handle(request,{params}){
   if(apiMethods.get(resource)!==method)throw new RecipeError('Ruta de Horeca no encontrada.',404);
   if(method!=='GET'&&!sameOrigin(request))throw new RecipeError('Origen no autorizado.',403);
   if(resource==='api/config'&&mode!=='edit')throw new RecipeError('Tu cuenta no puede editar el cotizador.',403);
+  if(cloudEnabled()){
+   const credentials=cloudCredentials();
+   if(!credentials.url||!credentials.key)throw new RecipeError('Falta configurar el almacenamiento de Horeca.',503,'horeca_storage_missing');
+   const transact=operation=>supabaseTransaction(operation,seed(),credentials);
+   const body=method==='GET'?undefined:await recipeBody(request,1_000_000);
+   try{
+    const data=method==='GET'
+     ?await quoteOperations.state(transact,mode,'shared')
+     :await quoteOperations[resource.slice(4)](transact,body);
+    return Response.json(data,{status:method==='POST'?201:200,headers});
+   }catch(error){
+    throw new RecipeError(error.message,error.status||400,error.diagnosticCode);
+   }
+  }
   const key=bridgeSecret(access.secret);
   const configured=process.env.BOGATI_PREVIEW_HORECA_URL;
   const local=process.env.VERCEL||process.env.NODE_ENV==='production'?'':'http://127.0.0.1:4173/';
