@@ -26,7 +26,7 @@ export function checkAccountPassword(email,password,access){
  return user&&valid?{secret:access.secret,role:user.role,user}:null;
 }
 
-export function changeRecipeUsers(access,body,request){
+export function changeRecipeUsers(access,body,request,directory){
  const session=recipeSession(request,access);
  assert(session,'Ingresa nuevamente para continuar.',401);
  const users=access.users||[];
@@ -45,7 +45,7 @@ export function changeRecipeUsers(access,body,request){
   assert(roles.has(body.role)&&typeof body.canChangePassword==='boolean','Revisa el rol y el permiso de contraseña.');
   assert(validPassword(body.password),'Usa una contraseña de 8 a 200 caracteres.');
   assert(!users.some(user=>user.email===email),'Ya existe un usuario con ese correo.',409);
-  const convenio=convenioAccountFields(body);
+  const convenio=convenioAccountFields(body,directory);
   return {...access,users:[...users,{id:randomUUID(),email,phone:body.phone.trim(),role:body.role,canChangePassword:body.canChangePassword,horeca:horecaPermission(body.horeca),...convenio,...credentials(body.password)}]};
  }
  const current=users.find(user=>user.id===body.id);
@@ -55,7 +55,7 @@ export function changeRecipeUsers(access,body,request){
   assert(validPhone(body.phone)||(body.phone===''&&!current.phone),'Ingresa un teléfono válido.');
   assert(roles.has(body.role)&&typeof body.canChangePassword==='boolean','Revisa el rol y el permiso de contraseña.');
   assert(current.id!==session.userId||body.role===session.role,'Pide a otro editor que cambie tu rol.',409);
-  changes={phone:body.phone.trim(),role:body.role,canChangePassword:body.canChangePassword,horeca:body.horeca??horecaPermission(current.horeca),...convenioAccountFields(body)};
+  changes={phone:body.phone.trim(),role:body.role,canChangePassword:body.canChangePassword,horeca:body.horeca??horecaPermission(current.horeca),...convenioAccountFields(body,directory)};
   if(current.role!==body.role)changes.credentialVersion=randomUUID();
  }else if(body.action==='resetUserPassword'){
   assert(validPassword(body.password),'Usa una contraseña de 8 a 200 caracteres.');

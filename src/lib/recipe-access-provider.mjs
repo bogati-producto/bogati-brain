@@ -4,7 +4,7 @@ export async function currentAccess(){return cloudEnabled()?(await cloudRead('ac
 export async function changeAccessRecord(transform){
  if(!cloudEnabled())return updateAccessRecord(transform);
  const current=await cloudRead('access');
- const next=transform(current.value);
+ const next=await transform(current.value);
  await cloudCommit('access',current.revision,next);
  return next;
 }

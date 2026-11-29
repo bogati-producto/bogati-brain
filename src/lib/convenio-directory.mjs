@@ -1,5 +1,5 @@
 import {existsSync,readFileSync} from 'node:fs';
-import {cloudEnabled} from './recipe-cloud.mjs';
+import {cloudEnabled,supabaseRows} from './recipe-cloud.mjs';
 import {RecipeError} from './recipe-errors.mjs';
 
 const directoryFile=()=>process.env.BOGATI_PDV_DIRECTORY||'.local-data/convenios-pdvs.txt';
@@ -20,11 +20,11 @@ const provinces={
 };
 const cityNames={GYE:'Guayaquil','PLAZA TIA DURAN':'Durán',DURAN:'Durán','LAS PALMAS':'Esmeraldas','MEJIA MACHACHI':'Machachi',VILLAMIL:'General Villamil Playas',SANGOLQUI:'Sangolquí',SIGSIG:'Sígsig',BIBLIAN:'Biblián',CUMANDA:'Cumandá',SAQUISILI:'Saquisilí','LA MANA':'La Maná',QUININDE:'Quinindé',JUJAN:'Jujan',SAMBORONDON:'Samborondón',SUCUA:'Sucúa',PILLARO:'Píllaro'};
 const pdvId=name=>name.normalize('NFD').replace(/\p{M}/gu,'').toLowerCase().replace(/[^a-z0-9]+/g,'-').replace(/-$/,'');
-export const conveniosEnabled=()=>!cloudEnabled()&&existsSync(directoryFile());
+export const conveniosEnabled=()=>cloudEnabled()?process.env.BOGATI_CONVENIOS_ENABLED==='1':existsSync(directoryFile());
 
-export function pdvDirectory(){
+function parseDirectory(source){
  const locations=new Map();
- for(const line of readFileSync(directoryFile(),'utf8').split(/\r?\n/)){
+ for(const line of source.split(/\r?\n/)){
   const name=line.trim().replace(/\s+/g,' ').toUpperCase();
   if(!name)continue;
   const firstSpace=name.indexOf(' ');
@@ -40,6 +40,17 @@ export function pdvDirectory(){
  return [...locations.values()].sort((a,b)=>a.name.localeCompare(b.name,'es'));
 }
 
+export function pdvDirectory(){return parseDirectory(readFileSync(directoryFile(),'utf8'));}
+
+export async function currentPdvDirectory(){
+ if(!cloudEnabled())return pdvDirectory();
+ const [row]=await supabaseRows('convenios_store','id=eq.directory&select=value');
+ if(typeof row?.value?.source!=='string'||!row.value.source.trim()){
+  throw new RecipeError('Falta cargar el directorio de PDV en Supabase.',503,'convenios_directory_missing');
+ }
+ return parseDirectory(row.value.source);
+}
+
 export function convenioIdentity(account){
  if(!account||!conveniosEnabled())return {convenios:'none',pdvId:null};
  if(account.email===master&&account.role==='admin')return {convenios:'coordinator',pdvId:null};
@@ -48,11 +59,11 @@ export function convenioIdentity(account){
  return {convenios:'none',pdvId:null};
 }
 
-export function convenioAccountFields(body){
+export function convenioAccountFields(body,directory){
  if(body.convenios===undefined)return {};
  if(!conveniosEnabled())throw new RecipeError('Convenios aún no está habilitado en este entorno.',403);
  if(!['none','author','pdv'].includes(body.convenios))throw new RecipeError('Elige un permiso válido para Convenios.');
- if(body.convenios==='pdv'&&(body.role!=='viewer'||!pdvDirectory().some(pdv=>pdv.id===body.pdvId))){
+ if(body.convenios==='pdv'&&(body.role!=='viewer'||!(directory??pdvDirectory()).some(pdv=>pdv.id===body.pdvId))){
   throw new RecipeError('Asigna un PDV del directorio y el rol Solo consulta.');
  }
  return {convenios:body.convenios,pdvId:body.convenios==='pdv'?body.pdvId:null};

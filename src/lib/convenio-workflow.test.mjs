@@ -245,10 +245,15 @@ test('A returned draft and a new version retain the previous confirmed copy unti
  assert.equal(record.versions[0].details.benefits[0].charge,'$5,50');
 });
 
-test('Local accounts see only confirmed offers for their linked PDV, including national promotions',async()=>{
+async function verifyPdvAccess(storage){
  const temporary=mkdtempSync(path.join(tmpdir(),'bogati-convenios-'));
  const env={BOGATI_PDV_DIRECTORY:path.join(temporary,'pdvs.txt'),BOGATI_CONVENIOS_FILE:path.join(temporary,'offers.sqlite'),RECIPE_ACCESS_FILE:path.join(temporary,'access.json')};
+ if(storage==='supabase')Object.assign(env,{
+  VERCEL:'1',VERCEL_ENV:'production',BOGATI_CONVENIOS_ENABLED:'1',
+  SUPABASE_URL:'https://bogati.example.test',SUPABASE_SECRET_KEY:'sb_secret_fixture',
+ });
  const before=Object.fromEntries(Object.keys(env).map(key=>[key,process.env[key]]));
+ const originalFetch=globalThis.fetch;
  Object.assign(process.env,env);
  const guayaquil={id:'guay-gye-urdesa',name:'GUAY GYE URDESA'};
  const testDirectory=[...directory,guayaquil];
@@ -273,8 +278,41 @@ test('Local accounts see only confirmed offers for their linked PDV, including n
   return {cookie};
  };
  try{
-  writeFileSync(env.BOGATI_PDV_DIRECTORY,testDirectory.map(pdv=>pdv.name).join('\n'));
-  writeFileSync(env.RECIPE_ACCESS_FILE,JSON.stringify(access));
+  const source=testDirectory.map(pdv=>pdv.name).join('\n');
+  let conflict=false;
+  if(storage==='supabase'){
+   const offers=new Map([['directory',{id:'directory',revision:0,value:{source}}]]);
+   const accounts=new Map([['access',{id:'access',revision:0,value:access}]]);
+   globalThis.fetch=async (input,{method,headers,body})=>{
+    const url=new URL(input);
+    assert.equal(url.origin,env.SUPABASE_URL);
+    assert.equal(headers.apikey,env.SUPABASE_SECRET_KEY);
+    const table=url.pathname==='/rest/v1/convenios_store'?offers:accounts;
+    const id=url.searchParams.get('id')?.slice(3);
+    const revision=url.searchParams.get('revision')?.slice(3);
+    if(method==='GET'){
+     if(url.searchParams.get('id')?.startsWith('eq.'))return Response.json(table.has(id)?[table.get(id)]:[]);
+     return Response.json([...table.values()].filter(row=>row.id!=='directory'));
+    }
+    const change=JSON.parse(body);
+    if(method==='POST'){
+     assert.equal(table.has(change.id),false);
+     table.set(change.id,change);
+     return Response.json([{id:change.id}]);
+    }
+    assert.equal(method,'PATCH');
+    if(conflict&&table===offers){
+     conflict=false;
+     return Response.json([]);
+    }
+    if(String(table.get(id)?.revision)!==revision)return Response.json([]);
+    table.set(id,{...change,id});
+    return Response.json([{id}]);
+   };
+  }else{
+   writeFileSync(env.BOGATI_PDV_DIRECTORY,source);
+   writeFileSync(env.RECIPE_ACCESS_FILE,JSON.stringify(access));
+  }
   const local=await account('lacolon@bogati.test',colon);
   const other=await account('chillogallo@bogati.test',chillogallo);
   assert.equal((await call(null)).status,401);
@@ -294,6 +332,10 @@ test('Local accounts see only confirmed offers for their linked PDV, including n
    const {records}=await response.json();
    revision=records.find(item=>item.id===id).revision;
   };
+  if(storage==='supabase'){
+   conflict=true;
+   assert.equal((await call(author,{id,revision,action:'submit',details})).status,409);
+  }
   await mutate(author,'submit',{details});
   assert.equal((await call(author,{id,revision,action:'approve'})).status,403);
   assert.deepEqual((await (await call(community)).json()).records,[]);
@@ -337,10 +379,14 @@ test('Local accounts see only confirmed offers for their linked PDV, including n
   assert.deepEqual(await titles(other),[national.title]);
   assert.deepEqual(await titles(newAccount),[national.title]);
  }finally{
+  globalThis.fetch=originalFetch;
   for(const [key,value] of Object.entries(before)){
    if(value===undefined)delete process.env[key];
    else process.env[key]=value;
   }
   rmSync(temporary,{recursive:true,force:true});
  }
-});
+}
+
+test('Local accounts see only confirmed offers for their linked PDV, including national promotions',()=>verifyPdvAccess('sqlite'));
+test('Production Supabase keeps approval, account scope and optimistic revisions',()=>verifyPdvAccess('supabase'));
