@@ -36,7 +36,7 @@ async function compressPhoto(file){
  }finally{bitmap.close();}
 }
 
-export default function RecipePhotoField({photo,onChange}){
+export default function RecipePhotoField({photo,onChange,label='foto del producto',preview=true}){
  const [processing,setProcessing]=useState(false);
  const [error,setError]=useState('');
  const encoded=photo?.url?.split(',')[1];
@@ -52,9 +52,9 @@ export default function RecipePhotoField({photo,onChange}){
   finally{setProcessing(false);}
  }
  return <div className="recipe-photo-field">
-  {photo&&<Image src={photo.url} alt="Vista previa de la foto del producto" width={88} height={88} unoptimized referrerPolicy="no-referrer"/>}
+  {photo&&preview&&<Image src={photo.url} alt={'Vista previa de '+label} width={88} height={88} unoptimized referrerPolicy="no-referrer"/>}
   <div>
-   <label className="rc-field"><span>{photo?'Cambiar foto del producto':'Añadir foto del producto'}</span><input type="file" accept="image/jpeg,image/png,image/webp" onChange={select} disabled={processing}/></label>
+   <label className="rc-field"><span>{photo?'Cambiar '+label:'Añadir '+label}</span><input type="file" accept="image/jpeg,image/png,image/webp" onChange={select} disabled={processing}/></label>
    <p className="rc-muted" role="status">{processing?'Comprimiendo…':kilobytes!=null?`Foto comprimida · ${kilobytes} KB`:'Se guarda una foto de hasta 48 KB.'}</p>
    {photo&&<button type="button" className="rc-link" disabled={processing} onClick={()=>onChange(null)}>Quitar foto</button>}
    {error&&<p className="rc-red" role="alert">{error}</p>}

@@ -2,10 +2,11 @@ import {currentAccess} from '../../../../lib/recipe-access-provider.mjs';
 import {checkRecipePassword,horecaPermission,issueRecipeSession,sameOrigin,loginAllowed,recipeSession} from '../../../../lib/recipe-auth.mjs';
 import {accountEmail,checkAccountPassword} from '../../../../lib/recipe-users.mjs';
 import {RecipeError,recipeBody,recipeFailure} from '../../../../lib/recipe-errors.mjs';
+import {convenioIdentity,conveniosEnabled} from '../../../../lib/convenio-directory.mjs';
 
 export const runtime='nodejs';
 const headers={'Cache-Control':'no-store'};
-const sessionData=session=>session?{role:session.role,actor:session.actor,email:session.email??null,canChangePassword:session.canChangePassword===true,horeca:horecaPermission(session.horeca)}:{role:null};
+const sessionData=session=>session?{role:session.role,actor:session.actor,email:session.email??null,canChangePassword:session.canChangePassword===true,horeca:horecaPermission(session.horeca),...(conveniosEnabled()?convenioIdentity(session):{})}:{role:null};
 const sessionCookie=(token,maxAge,req)=>`recipe_session=${token}; Path=/api/recipes; HttpOnly; SameSite=Strict; Max-Age=${maxAge}${new URL(req.url).protocol==='https:'?'; Secure':''}`;
 
 export async function GET(req){
@@ -28,7 +29,7 @@ export async function POST(req){
    throw new RecipeError('Indica tu nombre como responsable.');
   }
   const token=issueRecipeSession(verified,actor);
-  return Response.json({ok:true,...sessionData({role:verified.role,actor,email:verified.user?.email,canChangePassword:verified.user?.canChangePassword,horeca:verified.user?.horeca})},{
+  return Response.json({ok:true,...sessionData({...verified.user,role:verified.role,actor})},{
    headers:{...headers,'Set-Cookie':sessionCookie(token,28800,req)},
   });
  }catch(error){return recipeFailure(error,'session');}

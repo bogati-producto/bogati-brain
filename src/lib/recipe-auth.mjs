@@ -27,7 +27,7 @@ export function recipeSession(req,c=accessConfig()){
   if(!s.userId)return s;
   const user=c.users?.find(u=>u.id===s.userId);
   if(!user||user.role!==s.role||user.credentialVersion!==s.credentialVersion)return null;
-  return {...s,actor:user.email,email:user.email,canChangePassword:user.canChangePassword===true,horeca:horecaPermission(user.horeca)};
+  return {...s,actor:user.email,email:user.email,canChangePassword:user.canChangePassword===true,horeca:horecaPermission(user.horeca),convenios:user.convenios,pdvId:user.pdvId};
  }catch{return null;}
 }
 export const recipeEditor=(req,c=accessConfig())=>{const s=recipeSession(req,c);return s?.role==='admin'?s.actor:null;};

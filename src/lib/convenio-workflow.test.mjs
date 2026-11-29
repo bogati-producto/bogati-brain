@@ -1,0 +1,346 @@
+import assert from 'node:assert/strict';
+import {mkdtempSync,rmSync,writeFileSync} from 'node:fs';
+import {tmpdir} from 'node:os';
+import path from 'node:path';
+import test from 'node:test';
+import {issueRecipeSession} from './recipe-auth.mjs';
+import {activeStaffOffers,changeOffer,expiredStaffOffers,pdvOffers,staffOffers} from './convenio-workflow.mjs';
+import {editableOffer,formatRedemptionLimit,offerAvailability,offerClock,offerEmail,searchable} from './convenio-display.mjs';
+import {GET,POST} from '../app/api/recipes/convenios/route.js';
+import {POST as saveAccess} from '../app/api/recipes/access/route.js';
+import {POST as signIn} from '../app/api/recipes/session/route.js';
+
+const colon={id:'pich-quito-norte-la-colon',name:'PICH QUITO NORTE LA COLON'};
+const chillogallo={id:'pich-quito-sur-chillogallo',name:'PICH QUITO SUR CHILLOGALLO'};
+const directory=[colon,chillogallo];
+const author={id:'author',credentialVersion:'test',email:'marketing@bogati.test',role:'viewer',convenios:'author'};
+const product={id:'reviewer',credentialVersion:'test',email:'producto@bogati.ec',role:'admin',convenios:'coordinator'};
+const branch=(pdv,email)=>({id:pdv.id,credentialVersion:'test',email,role:'viewer',convenios:'pdv',pdvId:pdv.id});
+const benefit={title:'2 Tuli Bogati por $5,50',products:'2 Tuli Bogati',charge:'$5,50',instructions:'Registra 2 Tuli Bogati en la factura.'};
+const promo={title:benefit.title,type:'Descuento',requester:'Eduardo Naula',pdvIds:[colon.id,chillogallo.id],startsOn:'2026-11-27',endsOn:'2026-12-26',opens:'09:30',closes:'19:00',notes:'Observaciones internas',benefits:[benefit]};
+
+test('Convenio and PDV searches allow repeated spaces and accented names',()=>{
+ assert.ok(searchable(promo.title).includes(searchable(' Tuli  Bogati ')));
+ assert.ok(searchable(colon.name).includes(searchable('La\u00a0 Colón')));
+ assert.equal(searchable('   '),'');
+});
+
+test('La Colón has a recurring schedule in Guayaquil and stops at the final closing time',()=>{
+ assert.equal(offerAvailability(promo,new Date('2026-11-27T14:29:59Z')).status,'later');
+ assert.equal(offerAvailability(promo,new Date('2026-11-27T14:30:00Z')).status,'active');
+ assert.equal(offerAvailability(promo,new Date('2026-11-28T00:00:00Z')).status,'later');
+ assert.equal(offerAvailability(promo,new Date('2026-12-27T00:00:00Z')).status,'expired');
+});
+
+test('A convenio card publishes its institution logo with the confirmed version',()=>{
+ const now=new Date('2026-11-28T16:00:00Z');
+ const partnerLogoUrl='https://example.com/logo.png';
+ const details={...promo,type:'Convenio',partner:'Institución de ejemplo',partnerLogoUrl};
+ for(const invalid of ['http://example.com/logo.png','https://user:secret@example.com/logo.png']){
+  assert.throws(()=>changeOffer(null,{action:'create',details:{...details,partnerLogoUrl:invalid}},author,directory,now),{status:400});
+ }
+ let record=changeOffer(null,{action:'create',details},author,directory,now);
+ assert.equal(record.versions[0].details.partnerLogoUrl,partnerLogoUrl);
+ for(const action of ['submit','approve','sent','confirm']){
+  record=changeOffer(record,{action,revision:record.revision,details,pdvIds:[colon.id]},action==='submit'?author:product,directory,now);
+ }
+ assert.equal(pdvOffers([record],colon.id,now)[0].details.partnerLogoUrl,partnerLogoUrl);
+ assert.equal(activeStaffOffers([record],directory,now)[0].details.partnerLogoUrl,partnerLogoUrl);
+ assert.deepEqual(pdvOffers([record],chillogallo.id,now),[]);
+});
+
+test('An institutional ficha keeps the scope, billing mode and expiration of each benefit',()=>{
+ const now=new Date('2026-11-28T16:00:00Z');
+ const terms={startsOn:'2026-11-27',endsOn:'2026-11-30',pdvIds:[colon.id]};
+ const details={format:2,title:'Convenio institucional',type:'Convenio',partner:'Institución de ejemplo',requester:'Producto',benefits:[
+  {...terms,id:'descuento',title:'2 por $5,50',mode:'discount',discountTarget:'product',discountValue:'2 por $5,50',products:'2 Tuli Bogati',code:'sobrante de formulario'},
+  {...terms,id:'tarjeta',title:'Tarjeta institucional',mode:'gift',discountTarget:'product',pdvIds:[chillogallo.id]},
+  {...terms,id:'producto',title:'Copa con cupón',mode:'pick',products:'Copa Mágica',discountValue:'100% con la tarjeta',pdvIds:[chillogallo.id]},
+  {...terms,id:'orden',title:'Orden de consumo',mode:'consumption',allowance:'$15',endsOn:'2026-12-31',pdvIds:[],internalBeneficiaries:['private']},
+ ]};
+ const unauthorized={...details,benefits:[{...details.benefits[1],code:'Solo PM'}]};
+ assert.throws(()=>changeOffer(null,{action:'create',details:unauthorized},author,directory,now),{status:403});
+ let record=changeOffer(null,{action:'create',details},author,directory,now);
+ const apply=(action,actor,payload={})=>{
+  record=changeOffer(record,{action,revision:record.revision,...payload},actor,directory,now);
+ };
+ apply('submit',author,{details});
+ assert.throws(()=>apply('approve',product),/código de cada Gift Card/);
+ assert.throws(()=>apply('setGiftCode',author,{benefitId:'tarjeta',code:'PM-12'}),{status:403});
+ apply('setGiftCode',product,{benefitId:'tarjeta',code:'PM-12'});
+ apply('approve',product);
+ assert.match(offerEmail(record.versions[0],directory).body,/Cupo de referencia: \$15/);
+ apply('sent',product);
+ apply('confirm',product,{pdvIds:[colon.id]});
+ assert.deepEqual(pdvOffers([record],chillogallo.id,now),[]);
+ apply('confirm',product,{pdvIds:[chillogallo.id]});
+ const contents=pdv=>pdvOffers([record],pdv.id,now)[0].details;
+ assert.deepEqual(contents(colon).benefits.map(b=>b.id),['descuento','orden']);
+ assert.equal(contents(colon).benefits[0].code,'');
+ assert.deepEqual(contents(chillogallo).benefits.map(b=>b.id),['tarjeta','producto','orden']);
+ assert.equal(contents(chillogallo).benefits[0].discountTarget,'invoice');
+ assert.equal(contents(chillogallo).benefits[0].code,'PM-12');
+ assert.equal(contents(chillogallo).benefits[1].discountTarget,'product');
+ assert.equal(contents(colon).benefits[1].scope,'national');
+ assert.doesNotMatch(JSON.stringify(contents(colon)),/pdvIds|internalBeneficiaries/);
+ const broad=activeStaffOffers([record],directory,now)[0];
+ assert.equal(broad.details.benefits.length,4);
+ assert.deepEqual(broad.details.benefits.find(b=>b.id==='orden').locations,[colon.name,chillogallo.name]);
+ const december=new Date('2026-12-01T15:00:00Z');
+ assert.deepEqual(pdvOffers([record],colon.id,december)[0].details.benefits.map(b=>b.id),['orden']);
+ const archived=expiredStaffOffers([record],directory,december);
+ assert.deepEqual(archived.map(item=>item.archiveKey),['descuento','tarjeta','producto']);
+ assert.deepEqual(archived.map(item=>item.pdvs),[[colon],[chillogallo],[chillogallo]]);
+});
+
+test('Existing Pick & Gift and discount fichas inherit their approved terms when edited',()=>{
+ const oldAgreement={...promo,type:'Pick & Gift',partner:'El Sagrario',artwork:'existing artwork'};
+ const draft=editableOffer(oldAgreement);
+ assert.equal(draft.type,'Convenio');
+ assert.equal(draft.artwork,oldAgreement.artwork);
+ assert.equal(draft.benefits[0].mode,'pick');
+ assert.deepEqual(draft.benefits[0].pdvIds,promo.pdvIds);
+ assert.equal(draft.benefits[0].startsOn,promo.startsOn);
+ assert.equal(editableOffer(promo).benefits[0].mode,'discount');
+ const oldOrder={...promo,type:'Gift Card',title:'Orden de consumo · $15 de saldo inicial'};
+ assert.equal(editableOffer(oldOrder).benefits[0].mode,'consumption');
+ assert.match(offerEmail({details:oldOrder},directory).body,/Modalidad: Orden de consumo/);
+});
+
+test('Consumption beneficiaries preserve leading zeroes and stay in the internal ficha',()=>{
+ const now=new Date('2026-11-28T16:00:00Z');
+ const beneficiary={name:'Persona de prueba',cedula:'0012345678'};
+ const order={id:'orden',mode:'consumption',title:'Orden de consumo',allowance:'$15',startsOn:'2026-11-28',endsOn:'2026-11-30',beneficiaries:[beneficiary]};
+ const details={format:2,type:'Convenio',title:'Convenio de prueba',partner:'Institución de prueba',requester:'Producto',benefits:[order]};
+ assert.throws(()=>changeOffer(null,{action:'create',details:{...details,benefits:[{...order,beneficiaries:[beneficiary,beneficiary]}]}},author,directory,now),/cédula repetida/);
+ let record=changeOffer(null,{action:'create',details},author,directory,now);
+ const apply=(action,actor,payload={})=>{
+  record=changeOffer(record,{action,revision:record.revision,...payload},actor,directory,now);
+ };
+ assert.throws(()=>apply('submit',author,{details:{...details,benefits:[{...order,beneficiaries:[{name:'Nombre sin cédula'}]}]}}),/Completa el nombre y la cédula/);
+ apply('submit',author,{details});
+ assert.deepEqual(staffOffers([record],author)[0].current.details.benefits[0].beneficiaries,[beneficiary]);
+ assert.deepEqual(staffOffers([record],product)[0].current.details.benefits[0].beneficiaries,[beneficiary]);
+ assert.deepEqual(staffOffers([record],{...author,email:'otro@bogati.test'}),[]);
+ apply('approve',product);
+ assert.doesNotMatch(offerEmail(record.versions[0],directory).body,/0012345678|Persona de prueba/);
+ apply('sent',product);
+ apply('confirm',product,{pdvIds:[colon.id]});
+ const publicViews=[pdvOffers([record],colon.id,now),activeStaffOffers([record],directory,now),expiredStaffOffers([record],directory,new Date('2026-12-01T16:00:00Z'))];
+ for(const view of publicViews){
+  assert.equal(view.length,1);
+  assert.equal(view[0].details.benefits[0].beneficiaries,undefined);
+ }
+});
+
+test('Pick & Gift keeps each Paute code, the shared national cap and the DIMAMBRU lot distinct',()=>{
+ const paute={id:'azuy-paute',name:'AZUY PAUTE'};
+ const stores=[...directory,paute];
+ const pick=(code,products,terms)=>({id:code,title:code,mode:'pick',code,products,discountValue:'100% sobre el producto',charge:'$0,00',...terms});
+ const create=(title,benefits,terms={})=>({format:2,title,type:'Promoción',requester:'Producto',benefits,...terms});
+ function submit(details,date,confirmedAt=[]){
+  const now=new Date(date);
+  let record=changeOffer(null,{action:'create',details},author,stores,now);
+  const apply=(action,actor,body={})=>{record=changeOffer(record,{action,revision:record.revision,...body},actor,stores,now);};
+  apply('submit',author,{details});
+  apply('approve',product);
+  apply('sent',product);
+  if(confirmedAt.length)apply('confirm',product,{pdvIds:confirmedAt});
+  return record;
+ }
+ const terms={pdvIds:[paute.id],startsOn:'2026-11-23',endsOn:'2026-11-27',redemptionLimit:1,redemptionScope:'global'};
+ const pauteOffer=create('Pick & Gift Paute',['BGTPAUTE1','BGTPAUTE2'].map(code=>pick(code,'1 Copa Bogati',terms)));
+ const pauteDate='2026-11-24T16:00:00Z';
+ const pauteRecord=submit(pauteOffer,pauteDate,[paute.id]);
+ const pauteReceipt=pdvOffers([pauteRecord],paute.id,new Date(pauteDate))[0];
+ assert.deepEqual(pauteReceipt.details.benefits.map(b=>[b.code,b.redemptionLimit,b.redemptionScope]),[['BGTPAUTE1',1,'global'],['BGTPAUTE2',1,'global']]);
+ assert.deepEqual(pdvOffers([pauteRecord],colon.id,new Date(pauteDate)),[]);
+ const pauteEmail=offerEmail(pauteRecord.versions[0],stores).body;
+ for(const code of ['BGTPAUTE1','BGTPAUTE2'])assert.match(pauteEmail,new RegExp('Código de canje: '+code+'\\nLímite de canjes por código: 1 canje en total'));
+ assert.deepEqual(expiredStaffOffers([pauteRecord],stores,new Date('2026-11-28T16:00:00Z')).map(item=>item.details.benefits[0].code),['BGTPAUTE1','BGTPAUTE2']);
+
+ const nationalDate='2026-11-18T16:00:00Z';
+ const national=pick('BGT010','1 Copa Promocional',{scope:'national',startsOn:'2026-11-16',endsOn:'2026-11-25',redemptionLimit:400,redemptionScope:'global'});
+ const nationalRecord=submit(create('Copa Promocional nacional',[national]),nationalDate,stores.map(pdv=>pdv.id));
+ for(const pdv of stores){
+  const [offer]=pdvOffers([nationalRecord],pdv.id,new Date(nationalDate));
+  assert.match(formatRedemptionLimit(offer.details.benefits[0]),/400 canjes en total a nivel nacional.*compartido/);
+ }
+ assert.match(offerEmail(nationalRecord.versions[0],stores).body,/Código de canje: BGT010\nLímite de canjes por código: 400 canjes en total a nivel nacional/);
+ assert.equal(formatRedemptionLimit({...national,redemptionScope:'pdv'}),'400 canjes por PDV');
+
+ const dimambru=pick('DIMAMBRUCGJR','1 Copa Gelaxia Jr.',{scope:'national',startsOn:'2026-09-01',endsOn:'2026-11-01'});
+ const institution={type:'Convenio',partner:'DIMAMBRU',couponQuantity:8};
+ const lot=submit(create('Tickets corporativos DIMAMBRU',[dimambru],institution),'2026-09-02T16:00:00Z');
+ const lotEmail=offerEmail(lot.versions[0],stores).body;
+ assert.match(lotEmail,/Cupones emitidos: 8/);
+ assert.match(lotEmail,/Código de canje: DIMAMBRUCGJR/);
+ assert.doesNotMatch(lotEmail,/Límite de canjes/);
+
+ const firstPauteCode=pauteOffer.benefits[0];
+ assert.throws(()=>submit(create('Sin código',[{...firstPauteCode,code:''}]),pauteDate),/Ingresa el código de canje/);
+ assert.throws(()=>submit(create('Sin alcance',[{...firstPauteCode,redemptionScope:''}]),pauteDate),/alcance del límite/);
+ assert.throws(()=>submit(create('Límite inválido',[{...firstPauteCode,redemptionLimit:0}]),pauteDate),/entero mayor que cero/);
+ assert.throws(()=>submit(create('Código repetido',[firstPauteCode,{...firstPauteCode,id:'otro',code:'bgtpaute1'}]),pauteDate),/un beneficio por cada código/);
+});
+
+test('Expired offers keep the original version, expiration month and stores confirmed before close',()=>{
+ const beforeClose='2026-12-31T23:59:00Z';
+ const afterClose='2027-01-01T00:01:00Z';
+ const guidance={...promo,endsOn:'2026-12-31'};
+ const record={id:'tuli',versions:[{
+  number:1,details:guidance,confirmations:[
+   {pdvId:colon.id,at:'2026-11-27T14:30:00Z'},
+   {pdvId:chillogallo.id,at:afterClose},
+  ],
+ },{
+  number:2,details:{...guidance,title:'Borrador posterior'},confirmations:[],
+ }]};
+ assert.deepEqual(expiredStaffOffers([record],directory,new Date(beforeClose)),[]);
+ const [history]=expiredStaffOffers([record],directory,new Date(afterClose));
+ assert.equal(history.version,1);
+ assert.equal(history.details.title,promo.title);
+ assert.equal(history.details.endsOn.slice(0,7),'2026-12');
+ assert.equal(history.availability.status,'expired');
+ assert.deepEqual(history.pdvs,[colon]);
+ assert.equal(history.details.notes,undefined);
+ assert.deepEqual(pdvOffers([record],colon.id,new Date(afterClose)),[]);
+});
+
+test('A returned draft and a new version retain the previous confirmed copy until TI confirms the replacement',()=>{
+ const now=new Date('2026-11-28T16:00:00Z');
+ let record=changeOffer(null,{action:'create',details:promo},author,directory,now);
+ function apply(action,actor,body={}){
+  record=changeOffer(record,{action,revision:record.revision,...body},actor,directory,now);
+ }
+ apply('submit',author,{details:promo});
+ assert.throws(()=>apply('approve',author),{status:403});
+ apply('return',product,{note:'Verifica el horario.'});
+ assert.equal(record.versions[0].state,'returned');
+ apply('submit',author,{details:promo});
+ apply('approve',product);
+ assert.match(offerEmail(record.versions[0],directory).body,/09:30 a 19:00/);
+ assert.equal(pdvOffers([record],colon.id,now).length,0);
+ assert.deepEqual(activeStaffOffers([record],directory,now),[]);
+ apply('sent',product);
+ apply('confirm',product,{pdvIds:[colon.id]});
+ assert.equal(pdvOffers([record],colon.id,now)[0].version,1);
+ assert.equal(pdvOffers([record],chillogallo.id,now).length,0);
+ apply('revise',author);
+ const revised={...promo,benefits:[{...benefit,charge:'$5,25'}]};
+ apply('submit',author,{details:revised});
+ apply('approve',product);
+ assert.equal(pdvOffers([record],colon.id,now)[0].details.benefits[0].charge,'$5,50');
+ apply('sent',product);
+ apply('confirm',product,{pdvIds:[chillogallo.id]});
+ const byVersion=activeStaffOffers([record],directory,now).sort((a,b)=>a.version-b.version);
+ assert.deepEqual(byVersion.map(offer=>offer.locations),[[colon.name],[chillogallo.name]]);
+ assert.equal(byVersion[0].details.benefits[0].charge,'$5,50');
+ assert.equal(byVersion[1].details.benefits[0].charge,'$5,25');
+ apply('confirm',product,{pdvIds:[colon.id]});
+ assert.equal(pdvOffers([record],colon.id,now)[0].details.benefits[0].charge,'$5,25');
+ assert.equal(pdvOffers([record],chillogallo.id,now)[0].version,2);
+ assert.deepEqual(activeStaffOffers([record],directory,now).map(offer=>offer.locations),[[colon.name,chillogallo.name]]);
+ assert.deepEqual(activeStaffOffers([record],directory,new Date('2026-12-27T00:01:00Z')),[]);
+ assert.equal(record.versions[0].details.benefits[0].charge,'$5,50');
+});
+
+test('Local accounts see only confirmed offers for their linked PDV, including national promotions',async()=>{
+ const temporary=mkdtempSync(path.join(tmpdir(),'bogati-convenios-'));
+ const env={BOGATI_PDV_DIRECTORY:path.join(temporary,'pdvs.txt'),BOGATI_CONVENIOS_FILE:path.join(temporary,'offers.sqlite'),RECIPE_ACCESS_FILE:path.join(temporary,'access.json')};
+ const before=Object.fromEntries(Object.keys(env).map(key=>[key,process.env[key]]));
+ Object.assign(process.env,env);
+ const guayaquil={id:'guay-gye-urdesa',name:'GUAY GYE URDESA'};
+ const testDirectory=[...directory,guayaquil];
+ const unassigned={...branch(colon,'otra@bogati.test'),id:'other',convenios:'none'};
+ const community={...author,id:'community',email:'community@bogati.test'};
+ const access={secret:'local-test-key',users:[author,product,unassigned,community]};
+ const origin='http://localhost:3000';
+ const cookieFor=user=>!user?'':user.cookie||'recipe_session='+issueRecipeSession({...access,user,role:user.role},user.email);
+ const request=(route,user,body)=>new Request(origin+'/api/recipes/'+route,{
+  method:body?'POST':'GET',headers:{Origin:origin,Cookie:cookieFor(user)},body:body?JSON.stringify(body):undefined,
+ });
+ const call=(user,body)=>(body?POST:GET)(request('convenios',user,body));
+ async function account(email,pdv){
+  const password='consulta-de-prueba';
+  const saved=await saveAccess(request('access',product,{action:'createUser',email,password,phone:'0991234567',role:'viewer',convenios:'pdv',pdvId:pdv.id,canChangePassword:false}));
+  assert.equal(saved.status,200);
+  const login=await signIn(request('session',null,{email,password}));
+  assert.equal(login.status,200);
+  assert.equal((await login.json()).pdvId,pdv.id);
+  const cookie=login.headers.get('set-cookie')?.split(';')[0];
+  assert.ok(cookie);
+  return {cookie};
+ };
+ try{
+  writeFileSync(env.BOGATI_PDV_DIRECTORY,testDirectory.map(pdv=>pdv.name).join('\n'));
+  writeFileSync(env.RECIPE_ACCESS_FILE,JSON.stringify(access));
+  const local=await account('lacolon@bogati.test',colon);
+  const other=await account('chillogallo@bogati.test',chillogallo);
+  assert.equal((await call(null)).status,401);
+  assert.equal((await call(unassigned)).status,403);
+  const {date}=offerClock(new Date());
+  const details={...promo,format:2,type:'Promoción',benefits:[{
+   ...benefit,mode:'discount',discountTarget:'product',discountValue:'2 por $5,50',scope:'selected',pdvIds:[colon.id],startsOn:date,endsOn:date,
+  }]};
+  assert.equal((await call(local,{action:'create',details})).status,403);
+  const create=await call(author,{action:'create',details});
+  assert.equal(create.status,200);
+  let {id,records:[initial]}=await create.json();
+  let revision=initial.revision;
+  const mutate=async (user,action,data={})=>{
+   const response=await call(user,{id,revision,action,...data});
+   assert.equal(response.status,200);
+   const {records}=await response.json();
+   revision=records.find(item=>item.id===id).revision;
+  };
+  await mutate(author,'submit',{details});
+  assert.equal((await call(author,{id,revision,action:'approve'})).status,403);
+  assert.deepEqual((await (await call(community)).json()).records,[]);
+  assert.equal((await (await call(product)).json()).records[0].current.state,'review');
+  await mutate(product,'approve');
+  assert.deepEqual((await (await call(local)).json()).records,[]);
+  assert.deepEqual((await (await call(product)).json()).active,[]);
+  assert.deepEqual((await (await call(product)).json()).expired,[]);
+  assert.deepEqual((await (await call(community)).json()).active,[]);
+  await mutate(product,'sent');
+  await mutate(product,'confirm',{pdvIds:[colon.id]});
+  const view=await (await call(local)).json();
+  assert.equal(view.records.length,1);
+  assert.equal(view.records[0].details.benefits[0].charge,'$5,50');
+  assert.equal(view.directory,undefined);
+  assert.equal(view.expired,undefined);
+  assert.equal(view.records[0].details.notes,undefined);
+  assert.deepEqual((await (await call(other)).json()).records,[]);
+  const communityView=await (await call(community)).json();
+  assert.deepEqual(communityView.records,[]);
+  assert.equal(communityView.expired,undefined);
+  assert.deepEqual(communityView.active.map(item=>[item.id,item.locations]),[[id,[colon.name]]]);
+
+  const national={...details,title:'Promoción nacional',benefits:[{...details.benefits[0],title:'Beneficio nacional',scope:'national'}]};
+  const createdNational=await call(author,{action:'create',details:national});
+  assert.equal(createdNational.status,200);
+  const nationwide=await createdNational.json();
+  const nationalRecord=nationwide.records.find(item=>item.id===nationwide.id);
+  assert.deepEqual(new Set(nationalRecord.current.details.pdvIds),new Set(testDirectory.map(pdv=>pdv.id)));
+  id=nationwide.id;
+  revision=nationalRecord.revision;
+  await mutate(author,'submit',{details:national});
+  await mutate(product,'approve');
+  await mutate(product,'sent');
+  const titles=async user=>(await (await call(user)).json()).records.map(item=>item.details.title).sort();
+  assert.deepEqual(await titles(local),[promo.title]);
+  assert.deepEqual(await titles(other),[]);
+  await mutate(product,'confirm',{pdvIds:testDirectory.map(pdv=>pdv.id)});
+  const newAccount=await account('urdesa@bogati.test',guayaquil);
+  assert.deepEqual(await titles(local),[promo.title,national.title].sort());
+  assert.deepEqual(await titles(other),[national.title]);
+  assert.deepEqual(await titles(newAccount),[national.title]);
+ }finally{
+  for(const [key,value] of Object.entries(before)){
+   if(value===undefined)delete process.env[key];
+   else process.env[key]=value;
+  }
+  rmSync(temporary,{recursive:true,force:true});
+ }
+});

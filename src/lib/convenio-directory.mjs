@@ -1,0 +1,59 @@
+import {existsSync,readFileSync} from 'node:fs';
+import {cloudEnabled} from './recipe-cloud.mjs';
+import {RecipeError} from './recipe-errors.mjs';
+
+const directoryFile=()=>process.env.BOGATI_PDV_DIRECTORY||'.local-data/convenios-pdvs.txt';
+const master='producto@bogati.ec';
+const provinces={
+ AZUY:['Azuay','CUENCA|GUALACEO|PAUTE|SIGSIG'],BOLI:['Bolívar','GUARANDA'],
+ CAÑR:['Cañar','AZOGUES|BIBLIAN|CAÑAR'],CHIM:['Chimborazo','CAJABAMBA|CUMANDA|GUANO|RIOBAMBA'],
+ COTX:['Cotopaxi','LA MANA|LATACUNGA|SALCEDO|SAQUISILI'],ELORO:['El Oro','EL GUABO|HUAQUILLAS|MACHALA|PASAJE|PIÑAS|SANTA ROSA'],
+ ESME:['Esmeraldas','ATACAMES|LAS PALMAS|QUININDE'],GUAY:['Guayas','PLAZA TIA DURAN|DURAN|GYE|JUJAN|MILAGRO|NARANJAL|PEDRO CARBO|SALITRE|SAMBORONDON|SANTA LUCIA|VILLAMIL'],
+ IMBA:['Imbabura','IBARRA|OTAVALO'],LOJA:['Loja','CATAMAYO'],
+ LRIO:['Los Ríos','BABAHOYO|BUENA FE|MONTALVO|QUEVEDO|QUINSALOMA|VENTANAS|VINCES'],
+ MANB:['Manabí','MANTA|PORTOVIEJO'],MORO:['Morona Santiago','MACAS|SUCUA'],
+ NAPO:['Napo','TENA'],OREL:['Orellana','EL COCA|JOYA DE LOS SACHAS|LORETO'],PAST:['Pastaza','PUYO'],
+ PICH:['Pichincha','CAYAMBE|LOS BANCOS|MEJIA MACHACHI|PUERTO QUITO|QUITO|SANGOLQUI'],
+ STAEL:['Santa Elena','LA LIBERTAD|SALINAS|SANTA ELENA'],SUCU:['Sucumbíos','LAGO AGRIO|SHUSHUFINDI'],
+ TSAC:['Santo Domingo de los Tsáchilas','LA CONCORDIA|SANTO DOMINGO'],TUNG:['Tungurahua','AMBATO|PELILEO|PILLARO'],
+ ZAMR:['Zamora Chinchipe','YANTZAZA|ZAMORA'],
+};
+const cityNames={GYE:'Guayaquil','PLAZA TIA DURAN':'Durán',DURAN:'Durán','LAS PALMAS':'Esmeraldas','MEJIA MACHACHI':'Machachi',VILLAMIL:'General Villamil Playas',SANGOLQUI:'Sangolquí',SIGSIG:'Sígsig',BIBLIAN:'Biblián',CUMANDA:'Cumandá',SAQUISILI:'Saquisilí','LA MANA':'La Maná',QUININDE:'Quinindé',JUJAN:'Jujan',SAMBORONDON:'Samborondón',SUCUA:'Sucúa',PILLARO:'Píllaro'};
+const pdvId=name=>name.normalize('NFD').replace(/\p{M}/gu,'').toLowerCase().replace(/[^a-z0-9]+/g,'-').replace(/-$/,'');
+export const conveniosEnabled=()=>!cloudEnabled()&&existsSync(directoryFile());
+
+export function pdvDirectory(){
+ const locations=new Map();
+ for(const line of readFileSync(directoryFile(),'utf8').split(/\r?\n/)){
+  const name=line.trim().replace(/\s+/g,' ').toUpperCase();
+  if(!name)continue;
+  const firstSpace=name.indexOf(' ');
+  const prefix=name.slice(0,firstSpace);
+  const location=name.slice(firstSpace+1);
+  const [province,cities]=provinces[prefix]||[];
+  if(!province)throw new RecipeError('Hay un PDV con provincia sin identificar.',503,'convenios_directory');
+  const place=cities.split('|').find(city=>location===city||location.startsWith(city+' '))||prefix;
+  const city=cityNames[place]||place.toLowerCase().replace(/(^|\s)\p{L}/gu,letter=>letter.toUpperCase());
+  const id=pdvId(name);
+  locations.set(id,{id,name,province,city});
+ }
+ return [...locations.values()].sort((a,b)=>a.name.localeCompare(b.name,'es'));
+}
+
+export function convenioIdentity(account){
+ if(!account||!conveniosEnabled())return {convenios:'none',pdvId:null};
+ if(account.email===master&&account.role==='admin')return {convenios:'coordinator',pdvId:null};
+ if(account.convenios==='author')return {convenios:'author',pdvId:null};
+ if(account.convenios==='pdv'&&account.role==='viewer'&&account.pdvId)return {convenios:'pdv',pdvId:account.pdvId};
+ return {convenios:'none',pdvId:null};
+}
+
+export function convenioAccountFields(body){
+ if(body.convenios===undefined)return {};
+ if(!conveniosEnabled())throw new RecipeError('Convenios aún no está habilitado en este entorno.',403);
+ if(!['none','author','pdv'].includes(body.convenios))throw new RecipeError('Elige un permiso válido para Convenios.');
+ if(body.convenios==='pdv'&&(body.role!=='viewer'||!pdvDirectory().some(pdv=>pdv.id===body.pdvId))){
+  throw new RecipeError('Asigna un PDV del directorio y el rol Solo consulta.');
+ }
+ return {convenios:body.convenios,pdvId:body.convenios==='pdv'?body.pdvId:null};
+}

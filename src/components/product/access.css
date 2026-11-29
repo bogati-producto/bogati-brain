@@ -2,6 +2,7 @@
 .access-heading,.access-panel>header{display:flex;align-items:center;justify-content:space-between;gap:14px}
 .access-heading{margin-bottom:24px}
 .access-heading h1{margin:0;font-size:26px;letter-spacing:-.7px;font-weight:650}
+.access-heading h1:focus{outline:none}
 .access-heading p,.access-panel header p,.access-help{margin:5px 0 0;color:#6d6258;font-size:13px}
 .access-primary,.access-secondary{display:inline-flex;align-items:center;justify-content:center;gap:8px;padding:9px 13px;border-radius:8px;font-size:13px;font-weight:600;cursor:pointer}
 .access-primary{background:#fff0e5;color:#8b4018}
@@ -13,8 +14,52 @@
 .access-fields{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(220px,100%),1fr));gap:14px;margin-bottom:16px}
 .access-fields label{display:grid;gap:6px;color:#4d443c;font-size:13px;font-weight:550}
 .access-fields input,.access-fields select{width:100%;min-height:37px;padding:7px 9px;border:1px solid #e7e1db;border-radius:7px;background:white;color:#28241f}
+.access-editor{container-type:inline-size;background:#fcfbfa}
+.access-editor-inner{max-width:800px;margin-inline:auto}
+.access-editor .access-heading{margin-bottom:18px}
+.access-editor .access-heading h1{font-size:clamp(24px,3.5vw,32px)}
+.access-back{display:inline-flex;align-items:center;gap:7px;margin:0 0 11px;color:#794523;font-size:13px;font-weight:600;cursor:pointer}
+.access-back:hover{text-decoration:underline}
+.access-page .access-editor-fields{margin:0}
+.access-form-section{margin:0 0 14px;padding:clamp(14px,3vw,22px);border:1px solid #eee9e3;border-radius:12px;background:white}
+.access-form-section h2{display:flex;align-items:center;gap:8px;margin:0 0 15px;font-size:15px;font-weight:650}
+.access-form-section h2 svg{flex:none;color:#9b5b38}
+.access-account-grid,.access-module-grid{grid-template-columns:repeat(2,minmax(0,1fr));margin-bottom:0}
+.access-module-grid{grid-template-columns:repeat(3,minmax(0,1fr));align-items:start}
+.access-editor :is(.access-fields input,.access-fields select,.access-pdv-picker input){min-height:41px}
+.access-editor :is(input,select,button):focus-visible{outline:2px solid #b9683e;outline-offset:2px}
+.access-editor .access-checkbox{margin:13px 0 0}
+.access-editor .access-checkbox input{width:16px;height:16px;flex:none;accent-color:#a4572f}
+.access-editor .access-help{margin-bottom:0;line-height:1.4}
+.access-module-label{display:grid;justify-items:start;gap:6px;color:#4d443c;font-size:13px;font-weight:550}
+.access-password-field{display:grid;align-content:start;gap:6px;min-width:0}
+.access-password-input{position:relative;min-width:0}
+.access-password-input:has(button) input{padding-right:42px}
+.access-password-input button{position:absolute;right:4px;top:50%;transform:translateY(-50%)}
+.access-pdv-picker{margin-top:15px;padding-top:14px;border-top:1px solid #eee9e3}
+.access-pdv-picker label{display:grid;gap:6px;font-size:13px;color:#4d443c;font-weight:550}
+.access-pdv-search{display:flex;align-items:center;gap:9px;padding:0 11px;border:1px solid #e7e1db;border-radius:8px;color:#7b6b5d}
+.access-pdv-search input{width:100%;min-width:0;outline:none!important;background:transparent;color:#28241f}
+.access-pdv-search:focus-within{outline:2px solid #b9683e;outline-offset:2px}
+.access-pdv-search svg,.access-pdv-selected svg{flex:none}
+.access-pdv-results{margin-top:8px;max-height:196px;overflow:auto;border:1px solid #eae3dd;border-radius:8px}
+.access-pdv-results button{display:flex;align-items:center;justify-content:space-between;gap:8px;width:100%;min-height:40px;padding:8px 11px;text-align:left;font-size:13px;cursor:pointer}
+.access-pdv-results button+button{border-top:1px solid #f2eeea}
+.access-pdv-results button:hover,.access-pdv-results button:focus-visible{background:#fff2e7}
+.access-pdv-results button svg{flex:none;color:#925431}
+.access-pdv-results p{margin:0;padding:10px 11px}
+.access-pdv-selected{display:flex;align-items:center;flex-wrap:wrap;gap:10px;padding:10px 12px;border-radius:8px;background:#fff2e8;color:#804522}
+.access-pdv-selected div{flex:1;min-width:min(140px,100%);display:grid;gap:2px}
+.access-pdv-selected span{font-size:12px}
+.access-pdv-selected strong{font-size:13px;color:#352820;overflow-wrap:anywhere}
+.access-pdv-selected button{background:#fff}
+.access-editor-footer{padding:7px 0 10px}
+.access-editor-actions{display:flex;justify-content:flex-end;gap:8px}
+.access-editor-actions button{min-height:40px}
+.access-editor-actions .access-primary{background:#a14c24;color:#fff}
+.access-editor-actions .access-primary:hover:not(:disabled){background:#88421f}
+.access-pdv-name{display:block;margin-top:4px;color:#60574f;font-size:12px}
 .access-checkbox{display:flex;align-items:center;gap:8px;margin:0 0 16px;font-size:13px}
-.access-fields .access-checkbox{display:flex;align-self:center;margin:0}
 .access-table{overflow:auto;border:1px solid #eee9e3;border-radius:10px}
 .access-table table{width:100%;border-collapse:collapse;text-align:left;font-size:13px;white-space:nowrap}
 .access-table th,.access-table td{padding:10px 12px;border-bottom:1px solid #f0ece8}
@@ -35,3 +80,4 @@
 .access-shared summary{cursor:pointer;color:#60574f;font-size:13px}
 .login-access-option{display:block;margin:12px auto 0;color:#854622;font-size:13px;cursor:pointer}
 @media(max-width:560px){.access-page{padding-top:18px}.access-heading{align-items:flex-start}.access-primary{white-space:nowrap}.access-fields{grid-template-columns:1fr}}
+@container(max-width:560px){.access-account-grid,.access-module-grid{grid-template-columns:1fr;gap:12px}}

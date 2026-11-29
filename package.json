@@ -7,7 +7,7 @@
     "build": "next build --webpack",
     "start": "next start",
     "lint": "eslint",
-    "test": "node --test src/lib/chat-output.test.mjs src/lib/material-hub.test.mjs src/lib/material-purchase.test.mjs src/lib/provider-limits.test.mjs src/lib/recipe-categories.test.mjs src/lib/recipe-cloud.test.mjs src/lib/recipe-users.test.mjs src/lib/recipe-workflow.test.mjs apps/cotizador-horeca/tests/*.test.mjs",
+    "test": "node --test src/lib/chat-output.test.mjs src/lib/convenio-workflow.test.mjs src/lib/material-hub.test.mjs src/lib/material-purchase.test.mjs src/lib/provider-limits.test.mjs src/lib/recipe-categories.test.mjs src/lib/recipe-cloud.test.mjs src/lib/recipe-users.test.mjs src/lib/recipe-workflow.test.mjs apps/cotizador-horeca/tests/*.test.mjs",
     "check:push": "npm run lint && npm test && npm run build"
   },
   "dependencies": {

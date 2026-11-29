@@ -2,6 +2,7 @@ import {changeAccessRecord,currentAccess} from '../../../../lib/recipe-access-pr
 import {changedAccess,loginAllowed,recipeSession,sameOrigin} from '../../../../lib/recipe-auth.mjs';
 import {changeRecipeUsers,publicUsers} from '../../../../lib/recipe-users.mjs';
 import {recipeBody,recipeFailure,RecipeError} from '../../../../lib/recipe-errors.mjs';
+import {conveniosEnabled,pdvDirectory} from '../../../../lib/convenio-directory.mjs';
 
 export const runtime='nodejs';
 const headers={'Cache-Control':'no-store'};
@@ -10,7 +11,7 @@ export async function GET(req){
  try{
   const access=await currentAccess();
   if(recipeSession(req,access)?.role!=='admin')throw new RecipeError('Solo Edición puede administrar usuarios.',403);
-  return Response.json({users:publicUsers(access)},{headers});
+  return Response.json({users:publicUsers(access),...(conveniosEnabled()?{pdvs:pdvDirectory()}:{})},{headers});
  }catch(error){return recipeFailure(error,'access-list');}
 }
 
