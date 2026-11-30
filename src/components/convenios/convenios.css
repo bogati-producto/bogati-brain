@@ -142,7 +142,11 @@ button.cv-active-agreement:hover{filter:brightness(1.08)}
 .cv-option span{min-width:0;overflow-wrap:anywhere}
 .cv-option small{display:block;margin-top:2px;color:var(--cv-soft);font-weight:400}
 .cv-option input{accent-color:#a94e24;width:16px;height:16px;flex:none}
-.cv-benefit-editor+.cv-benefit-editor{border-top:1px solid var(--cv-border);margin-top:16px;padding-top:14px}
+.cv-editor-title{max-width:600px;margin-bottom:14px}
+.cv-requester,.cv-benefit-editor h3{overflow-wrap:anywhere}
+.cv-benefit-editor{margin-top:12px;padding:clamp(12px,2vw,18px);border:1px solid var(--cv-border);border-radius:10px;background:#fff}
+.cv-benefit-editor:nth-of-type(even){background:#fcf7ef}
+.cv-benefit-editor .cv-location-list{background:#fff}
 .cv-benefit-actions,.cv-help-label{display:flex;align-items:center;gap:8px}
 .cv-help-label{min-height:24px;margin-bottom:5px}
 .cv-help-button{display:inline-grid;place-items:center;width:24px;height:24px;padding:0;border:0;border-radius:50%;background:transparent;color:var(--cv-soft);flex:none}

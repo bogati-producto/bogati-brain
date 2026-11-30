@@ -41,6 +41,14 @@ test('A duplicated benefit preserves dates and its own PDV selection and clears 
  assert.deepEqual(original.pdvIds,[colon.id]);
 });
 
+test('The signed creator is the requester even when another account edits the draft',()=>{
+ const draft=changeOffer(null,{action:'create',details:{...promo,requester:'other@example.test'}},author,directory);
+ assert.equal(draft.versions[0].details.requester,author.email);
+ const saved=changeOffer(draft,{action:'save',revision:draft.revision,details:{...promo,requester:product.email}},product,directory);
+ assert.equal(saved.versions[0].details.requester,author.email);
+ assert.match(offerEmail(saved.versions[0],directory).body,new RegExp(author.email.replaceAll('.','\\.')));
+});
+
 test('La Colón has a recurring schedule in Guayaquil and stops at the final closing time',()=>{
  assert.equal(offerAvailability(promo,new Date('2026-11-27T14:29:59Z')).status,'later');
  assert.equal(offerAvailability(promo,new Date('2026-11-27T14:30:00Z')).status,'active');

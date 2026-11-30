@@ -55,7 +55,7 @@ function consumptionBeneficiaries(value){
  }
  return entries;
 }
-function draftDetails(data,pdvs,coordinator,previous,copiedArtwork){
+function draftDetails(data,pdvs,coordinator,{requester,previous,copiedArtwork}){
  assert(data&&typeof data==='object','Falta la ficha.');
  const title=str(data.title,150,'Nombre');
  assert(title,'Escribe el nombre de la ficha.');
@@ -124,7 +124,7 @@ function draftDetails(data,pdvs,coordinator,previous,copiedArtwork){
  const artwork=agreement?(data.artwork===undefined?retainedArtwork:data.artwork||''):'';
  assert(typeof artwork==='string','Selecciona una imagen para el convenio.');
  return {
-  title,type:data.type,partner:structured&&!agreement?'':str(data.partner,120,'Empresa'),requester:str(data.requester,120,'Solicitante'),
+  title,type:data.type,partner:structured&&!agreement?'':str(data.partner,120,'Empresa'),requester,
   ...(agreement?{partnerLogoUrl:media(data.partnerLogoUrl,'el logo de la institución'),couponQuantity:coupons,artwork:artwork&&artwork!==retainedArtwork?validateRecipePhoto(artwork):artwork}:{}),
   ...terms,notes:str(data.notes,1500,'Observaciones para TI'),benefits:entries,
  };
@@ -180,7 +180,7 @@ export function changeOffer(record,body,actor,pdvs,now=new Date()){
    assert(record.revision===body.revision,'Otra persona guardó esta ficha. Actualiza antes de continuar.',409);
    copiedArtwork=latest(record).details.artwork;
   }else assert(!record,'Esa ficha ya existe.',409);
-  next={id:randomUUID(),author:actor.email,revision:0,activity:[],versions:[newVersion(draftDetails(body.details,pdvs,coordinator,undefined,copiedArtwork),1)]};
+  next={id:randomUUID(),author:actor.email,revision:0,activity:[],versions:[newVersion(draftDetails(body.details,pdvs,coordinator,{requester:actor.email,copiedArtwork}),1)]};
  }else{
   assert(next&&owner(next,actor),'No encontramos esa ficha.',404);
   assert(next.revision===body.revision,'Otra persona guardó esta ficha. Actualiza antes de continuar.',409);
@@ -190,7 +190,7 @@ export function changeOffer(record,body,actor,pdvs,now=new Date()){
    case 'submit':
     assert(canDraft(version.state),'Esta versión está en revisión o aprobada.',409);
     assert(version.details.format!==2||body.details?.format===2,'Actualiza la ficha para continuar.',409);
-    version.details=draftDetails(body.details,pdvs,coordinator,version.details);
+    version.details=draftDetails(body.details,pdvs,coordinator,{requester:next.author,previous:version.details});
     if(body.action==='submit'){
      validateSubmission(version.details);
      version.state='review';
@@ -255,7 +255,8 @@ export function changeOffer(record,body,actor,pdvs,now=new Date()){
 export function staffOffers(records,actor){
  return records.filter(record=>owner(record,actor)).map(record=>{
   const {versions,...rest}=record;
-  return {...rest,current:versions.at(-1),hasPublished:versions.some(version=>version.confirmations.length>0)};
+  const current=versions.at(-1);
+  return {...rest,current:{...current,details:{...current.details,requester:record.author}},hasPublished:versions.some(version=>version.confirmations.length>0)};
  });
 }
 

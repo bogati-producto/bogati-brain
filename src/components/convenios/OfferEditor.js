@@ -7,7 +7,7 @@ import RecipePhotoField from '../product/RecipePhotoField';
 import AgreementCard from './AgreementCard';
 
 const emptyBenefit=()=>({id:crypto.randomUUID(),mode:'',scope:'selected',pdvIds:[],title:''});
-const emptyOffer=(requester,type)=>({format:2,title:'',type,partner:'',requester,notes:'',benefits:[emptyBenefit()]});
+const emptyOffer=type=>({format:2,title:'',type,partner:'',notes:'',benefits:[emptyBenefit()]});
 
 const fieldGuide={
  title:['Nombre del beneficio','Es el título que el PDV verá en la lista. Describe el beneficio en una frase corta.','2 Tuli Bogati por $5,50'],
@@ -115,7 +115,7 @@ function BeneficiaryEditor({rows,onChange}){
  </section>;
 }
 
-function BenefitEditor({benefit,update,directory,coordinator}){
+function BenefitEditor({benefit,update,directory,coordinator,requiresTitle}){
  const {mode}=benefit;
  const [help,setHelp]=useState('');
  const fieldId=useId();
@@ -130,7 +130,7 @@ function BenefitEditor({benefit,update,directory,coordinator}){
  }
  return <>
   <div className="cv-grid">
-   <div>{heading('title','Nombre del beneficio')}<input id={fieldId+'title'} {...field('title')} maxLength={160}/></div>
+   <div>{heading('title','Nombre del beneficio')}<input id={fieldId+'title'} {...field('title')} maxLength={160} required={requiresTitle}/></div>
    <div>{heading('mode','Modalidad de facturación')}<select id={fieldId+'mode'} {...field('mode')} onChange={event=>update({mode:event.target.value,code:'',discountTarget:''})}>
     <option value="">Selecciona una modalidad</option>
     <optgroup label="Tarjeta con código"><option value="gift">Gift Card</option><option value="pick">Pick &amp; Gift</option></optgroup>
@@ -195,50 +195,53 @@ function BenefitEditor({benefit,update,directory,coordinator}){
  </>;
 }
 
-export default function OfferEditor({record,directory,actor,coordinator,newType,onSave,busy}){
- const [details,setDetails]=useState(()=>record?editableOffer(record.current.details):emptyOffer(actor,newType));
+export default function OfferEditor({record,directory,coordinator,newType,onSave,busy}){
+ const [details,setDetails]=useState(()=>record?editableOffer(record.current.details):emptyOffer(newType));
  const [previewLogo,setPreviewLogo]=useState(()=>details.partnerLogoUrl||'');
  const set=(key,value)=>setDetails(current=>({...current,[key]:value}));
  const changeBenefit=(id,changes)=>setDetails(current=>({...current,benefits:current.benefits.map(benefit=>benefit.id===id?{...benefit,...changes}:benefit)}));
  const value=key=>({value:details[key]??'',onChange:event=>set(key,event.target.value)});
+ const agreement=details.type==='Convenio';
+ const saved=record?.current.details;
+ const hasCustomTitle=saved?.benefits.length===1&&saved.title!==saved.benefits[0].title;
+ const campaignName=!agreement&&(details.benefits.length>1||hasCustomTitle);
  return <form onSubmit={event=>{
   event.preventDefault();
   const {artwork,...fields}=details;
+  const title=agreement?(details.title||details.partner):campaignName?details.title:details.benefits[0]?.title;
   const carryArtwork=artwork?.startsWith('/api/recipes/convenios?');
-  onSave({action:record?(event.nativeEvent.submitter?.value||'save'):'create',details:{...fields,...(!carryArtwork?{artwork}:{})}});
+  onSave({action:record?(event.nativeEvent.submitter?.value||'save'):'create',details:{...fields,title:title?.trim().slice(0,150),...(!carryArtwork?{artwork}:{})}});
  }}>
   <fieldset className="cv-form-fieldset" disabled={busy}>
-   <section className="cv-panel">
-    <h2>Información general</h2>
-    <div className="cv-grid">
-     <label className="cv-wide">Nombre<input {...value('title')} maxLength={150} placeholder="2 Tuli Bogati por $5,50" required/></label>
-     <label>Clase de ficha<select {...value('type')}><option value="Convenio">Convenio institucional</option><option value="Promoción">Promoción o descuento</option></select></label>
-     {details.type==='Convenio'&&<>
-      <label>Institución<input {...value('partner')} maxLength={120}/></label>
+   {campaignName&&<label className="cv-editor-title">Nombre de la campaña<input {...value('title')} maxLength={150} placeholder="Promociones Quito" required/></label>}
+   {agreement&&<>
+    <label className="cv-editor-title">Institución<input {...value('partner')} maxLength={120} required={!details.title}/></label>
+    <details className="cv-panel cv-disclosure">
+     <summary>Presentación del convenio</summary>
+     <div className="cv-grid">
       <label>Logo de la institución <input {...value('partnerLogoUrl')} type="url" maxLength={500} placeholder="https://…" onBlur={event=>setPreviewLogo(event.currentTarget.value)}/>
        <span className="cv-muted">Opcional. Pega el enlace directo HTTPS a la imagen.</span>
       </label>
       <div className="cv-agreement-preview"><p className="cv-muted">Vista previa de la tarjeta</p><AgreementCard details={{...details,partnerLogoUrl:previewLogo}}/></div>
       <label>Cantidad de cupones<input type="number" min="1" step="1" value={details.couponQuantity??''} onChange={event=>set('couponQuantity',event.target.value===''?null:Number(event.target.value))}/><span className="cv-muted">Opcional. Cantidad emitida para la campaña.</span></label>
       <RecipePhotoField label="arte del convenio" preview={false} photo={details.artwork?{url:details.artwork}:null} onChange={photo=>set('artwork',photo?.url||'')}/>
-     </>}
-     <label className="cv-wide">Solicitante<input {...value('requester')} maxLength={120}/></label>
-    </div>
-   </section>
+     </div>
+    </details>
+   </>}
    <section className="cv-panel">
     <div className="cv-panel-head"><h2>Beneficios y facturación</h2><button type="button" className="cv-button" disabled={details.benefits.length>=20} onClick={()=>set('benefits',[...details.benefits,emptyBenefit()])}><Plus size={16}/>Agregar beneficio</button></div>
-    {details.benefits.map((benefit,index)=><div className="cv-benefit-editor" key={benefit.id}>
-     <div className="cv-panel-head"><h3>Beneficio {index+1}</h3><div className="cv-benefit-actions">
+    {details.benefits.map((benefit,index)=><section className="cv-benefit-editor" key={benefit.id}>
+     <div className="cv-panel-head"><h3>{benefit.title?.trim()||'Beneficio '+(index+1)}</h3><div className="cv-benefit-actions">
       <button type="button" className="cv-text-button" disabled={details.benefits.length>=20} onClick={()=>{
        const copy=duplicateBenefit(benefit,crypto.randomUUID());
        set('benefits',[...details.benefits.slice(0,index+1),copy,...details.benefits.slice(index+1)]);
       }}><Copy size={15}/>Duplicar beneficio</button>
       {details.benefits.length>1&&<button type="button" className="cv-icon-button" aria-label={'Quitar beneficio '+(index+1)} onClick={()=>set('benefits',details.benefits.filter(item=>item.id!==benefit.id))}><Trash2 size={16}/></button>}
      </div></div>
-     <BenefitEditor benefit={benefit} update={changes=>changeBenefit(benefit.id,changes)} directory={directory} coordinator={coordinator}/>
-    </div>)}
+     <BenefitEditor benefit={benefit} update={changes=>changeBenefit(benefit.id,changes)} directory={directory} coordinator={coordinator} requiresTitle={!agreement&&!campaignName}/>
+    </section>)}
    </section>
-   <section className="cv-panel"><label>Observaciones internas para TI<textarea {...value('notes')} maxLength={1500} rows={3} placeholder="Detalles de parametrización"/></label></section>
+   <section className="cv-panel"><label>Observaciones<textarea {...value('notes')} maxLength={1500} rows={3}/></label></section>
    <div className="cv-actions cv-save-bar">
     <button type="submit" className={record?'cv-button':'cv-button cv-primary'} value="save">{busy?'Guardando…':'Guardar borrador'}</button>
     {record&&<button type="submit" className="cv-button cv-primary" value="submit">Enviar a revisión</button>}

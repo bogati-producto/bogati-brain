@@ -163,7 +163,7 @@ function StaffDetails({record,directory,coordinator,busy,onAction}){
   </section>}
   <section className="cv-panel">
    <dl className="cv-facts">
-    <div><dt>Solicitante</dt><dd>{details.requester}</dd></div><div><dt>PDV participantes</dt><dd>{targets.length===1?targets[0].name:targets.length+' locales'}</dd></div>
+    <div><dt>PDV participantes</dt><dd>{targets.length===1?targets[0].name:targets.length+' locales'}</dd></div>
     {details.notes&&<div className="cv-wide"><dt>Observaciones para TI</dt><dd>{details.notes}</dd></div>}
    </dl>
    {targets.length>1&&<details className="cv-disclosure cv-targets"><summary>Ver locales</summary><ul>{targets.map(pdv=><li key={pdv.id}>{pdv.name}</li>)}</ul></details>}
@@ -333,6 +333,7 @@ export default function ConveniosWorkspace({permission,actor}){
    <div>
     <h1>{newOffer?(selected.type==='Convenio'?'Nuevo convenio':'Nueva promoción'):details?.title||'Convenios y promociones'}</h1>
     {details&&<div className="cv-subtitle">{caseType(details)}{details.partner?' · '+details.partner:''}{staffRecord&&' · Versión '+staffRecord.current.number}</div>}
+    {(newOffer||staffRecord&&!preview)&&<p className="cv-subtitle cv-requester">Solicitante · {staffRecord?.author??actor}</p>}
     {isPdv&&data?.pdv&&!selected&&<p className="cv-place"><Store size={17}/>{data.pdv.name}</p>}
    </div>
    {!isPdv&&data&&!selected&&<div className="cv-actions">
@@ -377,7 +378,7 @@ export default function ConveniosWorkspace({permission,actor}){
   </>}
   {data&&selected&&<>
    {returned&&<p className="cv-error"><strong>Corrección solicitada</strong> · {returned.note}</p>}
-   {editing&&<div hidden={preview}><OfferEditor key={staffRecord?staffRecord.id+':'+staffRecord.revision:'new'} record={staffRecord} directory={data.directory} actor={actor} coordinator={coordinator} newType={selected.type} onSave={act} busy={busy}/></div>}
+   {editing&&<div hidden={preview}><OfferEditor key={staffRecord?staffRecord.id+':'+staffRecord.revision:'new'} record={staffRecord} directory={data.directory} coordinator={coordinator} newType={selected.type} onSave={act} busy={busy}/></div>}
    {record&&publishedDetail&&<OfferContents offer={record} locations={isPdv?[data.pdv.name]:publishedLocations(record)}/>}
    {staffRecord&&preview&&<><p className="cv-notice">Vista PDV de la versión guardada.</p><OfferContents offer={staffRecord.current} directory={data.directory}/></>}
    {staffRecord&&!editing&&!preview&&<>
