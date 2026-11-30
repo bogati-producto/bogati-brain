@@ -14,3 +14,36 @@ test('Una cotización conserva sus importes después de cambiar precios',()=>{co
 test('La distribución de centavos siempre concilia',()=>{for(let qty=1;qty<40;qty++){const r=calculate(c,{...d,logistics:'spread',items:[{flavor:'t0',presentation:'p35',qty},{flavor:'f0',presentation:'p12',qty:2},{flavor:'t3',presentation:'p5',qty:7}]});assert.equal(r.rows.reduce((s,x)=>s+x.freight,0),r.freight);assert.equal(r.rows.reduce((s,x)=>s+x.gross,0),r.total);assert.equal(r.rows.reduce((s,x)=>s+x.net,0),r.net);assert.equal(r.tax+r.net,r.total);}});
 test('La tarifa por volumen muestra el precio actual y el siguiente rango',()=>{const r=calculate(c,{...d,logistics:'spread'});assert.equal(r.nextRangeMin,80);assert.deepEqual(r.volumePrices,[{category:'Tradicional',net:352,gross:405,nextGross:383}]);});
 test('Desactivar logística elimina todo el cargo fijo o prorrateado',()=>{for(const mode of ['fixed','spread']){const withDelivery=calculate(c,{...d,logistics:mode});const without=calculate(c,{...d,logistics:'none'});assert.equal(withDelivery.total-without.total,withDelivery.freight);assert.equal(without.freight,0);assert.deepEqual(without.volumePrices,[]);assert.equal(without.rows.reduce((s,r)=>s+r.gross,0),without.total);}});
+
+test('Cobra solo los diez tachos faltantes del pedido de 70 L y guarda el precio emitido',()=>{
+ const config=seed();
+ const draft={...d,items:[{flavor:'t0',presentation:'p35',qty:20}],packagingMode:'fixed',packagingCounts:{p35:10}};
+ const quote=quoteSnapshot(config,draft);
+ assert.equal(quote.result.packagingGross,1500);
+ assert.equal(quote.result.packagingNet,1304);
+ assert.equal(quote.result.packaging[0].unit,150);
+ assert.equal(quote.result.total,quote.result.rows[0].gross+1500);
+ config.packagings=[{presentation:'p35',name:'Tacho 3,5 L',price:2,cost:1.01,active:true}];
+ assert.equal(calculate(config,draft).packagingGross,2000);
+ assert.equal(quote.result.packagingGross,1500);
+ assert.equal(calculate(config,{...draft,packagingMode:'none'}).packagingGross,0);
+});
+
+test('Prorratea por presentación con reparto exacto de centavos y conserva el flete',()=>{
+ const draft={...d,logistics:'fixed',items:[
+  {flavor:'t0',presentation:'p35',qty:2},{flavor:'t1',presentation:'p35',qty:5},
+  {flavor:'t2',presentation:'p12',qty:2},{flavor:'t3',presentation:'p5',qty:1},
+ ],packagingMode:'spread',packagingCounts:{p35:3,p12:1}};
+ const base=calculate(c,{...draft,packagingMode:'none'});
+ const quote=calculate(c,draft);
+ const extra=quote.rows.map((row,i)=>row.gross-base.rows[i].gross);
+ assert.equal(extra[0]+extra[1],450);
+ assert.equal(extra[2],300);
+ assert.equal(extra[3],0);
+ assert.equal(quote.freight,base.freight);
+ assert.equal(quote.rows.reduce((sum,row)=>sum+row.gross,0)+quote.freight,quote.total);
+ assert.equal(quote.rows.reduce((sum,row)=>sum+row.net,0)+quote.freightNet,quote.net);
+ for(const packagingCounts of [{p35:8},{p35:1.5},{p5:1}]){
+  assert.throws(()=>calculate(c,{...draft,packagingCounts}),/envases a cobrar/);
+ }
+});

@@ -31,6 +31,36 @@ export const offerStates={draft:'Borrador',review:'En revisión',returned:'Devue
 export const offerEvents={create:'Borrador creado',save:'Borrador guardado',submit:'Enviada a revisión',return:'Devuelta con observaciones',approve:'Aprobada por Producto',sent:'Correo enviado a TI',confirm:'Activación de TI registrada',revise:'Nueva versión',setGiftCode:'Código de Gift Card guardado'};
 
 export const searchable=word=>String(word??'').normalize('NFD').replace(/\p{M}/gu,'').toLowerCase().trim().replace(/\s+/g,' ');
+export function matchPastedPdvs(text,directory){
+ const names=new Map();
+ const prefixes=new Set();
+ for(const pdv of directory){
+  const name=searchable(pdv.name);
+  names.set(name,names.has(name)?null:pdv.id);
+  prefixes.add(name.split(' ')[0]);
+ }
+ const ids=new Set();
+ const unmatched=new Map();
+ let afterZone=false;
+ for(const row of text.split(/\r?\n/)){
+  const name=row.trim().replace(/^\s*\|/,'').split(/[\t|]/)[0].trim().replace(/^"|"$/g,'');
+  const key=searchable(name);
+  if(!key||/^[\s:-]+$/.test(key)||['pdv','puntos de venta','local','sucursal','responsable'].includes(key))continue;
+  if(/^zona\s+\d+$/.test(key)){afterZone=true;continue;}
+  const id=names.get(key);
+  if(id)ids.add(id);
+  else if(!afterZone||prefixes.has(key.split(' ')[0])||names.has(key))unmatched.set(key,name);
+  afterZone=false;
+ }
+ return {ids:[...ids],unmatched:[...unmatched.values()]};
+}
+
+export function duplicateBenefit(benefit,id){
+ const copy={...structuredClone(benefit),id,title:''};
+ if(benefit.mode==='gift'||benefit.mode==='pick')copy.code='';
+ return copy;
+}
+
 export function offerMediaUrl(value){
  try{
   const url=new URL(value);
@@ -61,6 +91,19 @@ export function availabilityAt(details,{date,time}){
  if(details.opens&&time<details.opens)return {status:'later',label:'Disponible hoy desde las '+details.opens};
  if(details.closes&&time>=details.closes)return {status:'later',label:'Vuelve mañana a las '+details.opens};
  return {status:'active',label:'Disponible ahora'};
+}
+
+export function currentPublishedOffer(offer,clock){
+ const {details}=offer;
+ if(details.format!==2){
+  const availability=availabilityAt(details,clock);
+  return availability.status==='expired'?null:{...offer,availability};
+ }
+ const benefits=details.benefits.map(benefit=>({...benefit,availability:availabilityAt(benefit,clock)}))
+  .filter(benefit=>benefit.availability.status!=='expired');
+ if(!benefits.length)return null;
+ const availability=benefits.find(benefit=>benefit.availability.status==='active')?.availability??benefits[0].availability;
+ return {...offer,details:{...details,benefits},availability};
 }
 
 export function offerEmail(version,pdvs){

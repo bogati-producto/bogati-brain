@@ -1,11 +1,15 @@
 import {randomUUID} from 'node:crypto';
-import {quoteSnapshot,validateConfig} from '../public/engine.mjs';
+import {packagingOptions,quoteSnapshot,validateConfig} from '../public/engine.mjs';
 
 const conflict=message=>Object.assign(Error(message),{status:409});
 
 export const quoteOperations={
  state(transact,mode,storage){
-  return transact(state=>({value:{config:state.config,quotes:state.quotes,storage,mode}}));
+  return transact(state=>{
+   const packagings=packagingOptions(state.config);
+   const config={...state.config,packagings:mode==='edit'?packagings:packagings.map(({presentation,name,price,active})=>({presentation,name,price,active}))};
+   return {value:{config,quotes:state.quotes,storage,mode}};
+  });
  },
  config(transact,config){
   validateConfig(config);

@@ -2,14 +2,15 @@
 
 import {useEffect,useRef,useState} from 'react';
 import Image from 'next/image';
-import {ArrowLeft,ArrowRight,Check,Copy,ExternalLink,Eye,Mail,Plus,Search,Store,TicketPercent} from 'lucide-react';
-import {benefitMode,billingActions,billingModes,caseType,formatOfferDate,formatOfferHours,formatOfferMonth,formatRedemptionLimit,offerAvailability,offerEmail,offerEvents,offerStates,searchable} from '../../lib/convenio-display.mjs';
+import {ArrowLeft,ArrowRight,Check,Copy,ExternalLink,Eye,Mail,Plus,RefreshCw,Search,Store,TicketPercent} from 'lucide-react';
+import {benefitMode,billingActions,billingModes,caseType,currentPublishedOffer,formatOfferDate,formatOfferHours,formatOfferMonth,formatRedemptionLimit,offerAvailability,offerClock,offerEmail,offerEvents,offerStates,searchable} from '../../lib/convenio-display.mjs';
 import AgreementCard from './AgreementCard';
 import OfferEditor,{Locations} from './OfferEditor';
 import './convenios.css';
 
 const route='/api/recipes/convenios';
 const displayTime=new Intl.DateTimeFormat('es-EC',{dateStyle:'medium',timeStyle:'short',timeZone:'America/Guayaquil'});
+const checkedTime=new Intl.DateTimeFormat('es-EC',{timeStyle:'short',timeZone:'America/Guayaquil'});
 const matches=(details,query)=>searchable([details.title,details.type,details.partner,...details.benefits.flatMap(benefit=>[benefit.title,benefit.products,benefit.code,billingModes[benefitMode(details,benefit)]])].join(' ')).includes(query);
 const types=[
  ['all','Todos los tipos'],
@@ -27,7 +28,7 @@ const publishedLocations=offer=>offer.pdvs?.map(pdv=>pdv.name)??offer.locations?
 async function request(options){
  const response=await fetch(route,{cache:'no-store',...options});
  const result=await response.json();
- if(!response.ok)throw Error(result.error+(result.requestId&&response.status>=500?' · Código '+result.requestId:''));
+ if(!response.ok)throw Object.assign(Error(result.error+(result.requestId&&response.status>=500?' · Código '+result.requestId:'')),{status:response.status});
  return result;
 }
 
@@ -110,16 +111,18 @@ function Email({version,directory,busy,onAction}){
 }
 
 function ConfirmLocations({version,directory,busy,onAction}){
- const [selected,setSelected]=useState([]),[note,setNote]=useState('');
  const confirmed=new Set(version.confirmations.map(entry=>entry.pdvId));
- const pending=directory.filter(pdv=>version.details.pdvIds.includes(pdv.id)&&!confirmed.has(pdv.id));
+ const targets=new Set(version.details.pdvIds);
+ const pending=directory.filter(pdv=>targets.has(pdv.id)&&!confirmed.has(pdv.id));
+ const [selected,setSelected]=useState(()=>pending.map(pdv=>pdv.id)),[note,setNote]=useState('');
+ const toConfirm=pending.map(pdv=>pdv.id).filter(id=>selected.includes(id));
  return <section className="cv-panel">
   <div className="cv-panel-head"><h2>Activación en caja</h2><strong className="cv-confirmed">{confirmed.size} de {version.details.pdvIds.length} confirmados</strong></div>
   {pending.length===0?<p className="cv-muted">TI confirmó todos los locales de esta versión.</p>:<fieldset className="cv-form-fieldset" disabled={busy}>
-   {version.details.format===2&&<p className="cv-muted cv-hint">Selecciona los locales donde TI confirmó todos los beneficios aplicables de esta versión.</p>}
-   <Locations directory={pending} selected={selected} onChange={setSelected} legend="PDV confirmados por TI" compact={pending.length<8}/>
+   <p className="cv-muted cv-hint">Los PDV pendientes ya están seleccionados. Desmarca los locales donde TI aún debe confirmar{version.details.format===2?' algún beneficio aplicable':' la activación'}.</p>
+   <Locations directory={pending} selected={toConfirm} onChange={setSelected} legend="PDV pendientes de confirmación" compact={pending.length<8}/>
    <label>Referencia de la confirmación <span className="cv-muted">(opcional)</span><input value={note} maxLength={600} onChange={event=>setNote(event.target.value)} placeholder="Asunto del correo o referencia de TI"/></label>
-   <div className="cv-actions"><button type="button" className="cv-button cv-primary" disabled={!selected.length||busy} onClick={()=>onAction({action:'confirm',pdvIds:selected,note})}><Check size={17}/>Confirmar activación</button></div>
+   <div className="cv-actions"><button type="button" className="cv-button cv-primary" disabled={!toConfirm.length||busy} onClick={()=>onAction({action:'confirm',pdvIds:toConfirm,note})}><Check size={17}/>{toConfirm.length?'Confirmar activación · '+toConfirm.length+' PDV':'Confirmar activación'}</button></div>
   </fieldset>}
  </section>;
 }
@@ -241,42 +244,69 @@ export default function ConveniosWorkspace({permission,actor}){
  const [data,setData]=useState(null),[selected,setSelected]=useState(null),[query,setQuery]=useState('');
  const [preview,setPreview]=useState(false);
  const [list,setList]=useState('active'),[kind,setKind]=useState('all'),[retry,setRetry]=useState(0);
+ const [loading,setLoading]=useState(true),[clock,setClock]=useState(()=>Date.now());
  const [expiryMonth,setExpiryMonth]=useState(''),[historicPdv,setHistoricPdv]=useState('');
  const [busy,setBusy]=useState(false),[error,setError]=useState(''),[notice,setNotice]=useState('');
  const workspace=useRef(null);
  const selectedId=selected?.id;
  const access=data?.permission??permission;
  const isPdv=access==='pdv',coordinator=access==='coordinator';
+ function receive(result){
+  const received=Date.now();
+  setClock(received);
+  setData({...result,clockOffset:result.checkedAt?Date.parse(result.checkedAt)-received:0});
+ }
  useEffect(()=>{
-  if(busy)return;
   const controller=new AbortController();
-  const load=()=>request({signal:controller.signal}).then(result=>{if(!controller.signal.aborted)setData(result);})
-   .catch(failure=>{if(!controller.signal.aborted)setError(failure.message);});
-  load();
-  const timer=setInterval(load,60_000);
-  return ()=>{controller.abort();clearInterval(timer);};
- },[busy,retry]);
+  request({signal:controller.signal}).then(result=>{if(!controller.signal.aborted)receive(result);})
+   .catch(failure=>{
+    if(controller.signal.aborted)return;
+    if(failure.status===401||failure.status===403)setData(null);
+    setError(failure.message);
+   }).finally(()=>{if(!controller.signal.aborted)setLoading(false);});
+  return ()=>controller.abort();
+ },[retry]);
+ const clockOffset=data?.clockOffset??0;
+ useEffect(()=>{
+  let timer;
+  function tick(){
+   clearTimeout(timer);
+   const now=Date.now();
+   setClock(now);
+   // Only the clock changes here. The browser never requests new data on a timer.
+   timer=setTimeout(tick,60_000-(now+clockOffset)%60_000);
+  }
+  timer=setTimeout(tick,60_000-(Date.now()+clockOffset)%60_000);
+  document.addEventListener('visibilitychange',tick);
+  return ()=>{clearTimeout(timer);document.removeEventListener('visibilitychange',tick);};
+ },[clockOffset]);
  useEffect(()=>{workspace.current?.scrollTo(0,0);},[selectedId]);
+ function refresh(){
+  if(loading||busy)return;
+  setLoading(true);setError('');setNotice('');setRetry(value=>value+1);
+ }
  function pick(selection){setSelected(selection);setPreview(false);setError('');setNotice('');}
  const activeList=isPdv||list==='active';
  const expiredList=coordinator&&list==='expired';
  const publishedList=activeList||expiredList;
  const records=data?.records||[];
- const active=isPdv?records:data?.active||[];
+ const ecuadorClock=offerClock(new Date(clock+clockOffset));
+ const active=(isPdv?records:data?.active||[]).map(offer=>currentPublishedOffer(offer,ecuadorClock)).filter(Boolean);
  const expired=coordinator?data?.expired||[]:[];
  const newOffer=selected?.id==='new';
  const expiredDetail=selected?.view==='expired';
  const publishedDetail=selected?.view==='active'||expiredDetail;
  const selectedList=expiredDetail?expired:publishedDetail?active:records;
- const record=selected&&selectedList.find(item=>item.id===selected.id&&(!publishedDetail||item.version===selected.version)&&(!expiredDetail||item.archiveKey===selected.archiveKey));
+ const record=selected&&selectedList.find(item=>item.id===selected.id&&(!publishedDetail||item.version===selected.version)&&(!expiredDetail||item.archiveKey===selected.archiveKey))
+  ||(selected?.view==='active'?active.find(item=>item.id===selected.id):null);
  const staffRecord=record&&!publishedDetail&&!isPdv?record:null;
  const editing=!isPdv&&(newOffer||['draft','returned'].includes(staffRecord?.current.state));
  async function act(body){
-  if(busy)return;
+  if(busy||loading)return;
   setBusy(true);setError('');setNotice('');
   try{
    const {id,...result}=await request({method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({...body,id:staffRecord?.id,revision:staffRecord?.revision})});
-   setData(result);
+   receive(result);
    setSelected({id});
    if(body.action==='create')setList(coordinator?'follow':'mine');
    setNotice(offerEvents[body.action]+'.');
@@ -313,9 +343,13 @@ export default function ConveniosWorkspace({permission,actor}){
     {!preview&&<Availability available={publishedDetail?record.availability:{status:staffRecord.current.state,label:offerStates[staffRecord.current.state]}}/>}
     {staffRecord&&<button type="button" className="cv-button" onClick={()=>setPreview(value=>!value)} disabled={busy}><Eye size={16}/>{preview?'Volver a la ficha':'Vista PDV'}</button>}
    </div>}
+   {(!selected||publishedDetail)&&<div className="cv-refresh">
+    {data?.checkedAt&&<span className="cv-muted" role="status">Última consulta {checkedTime.format(new Date(data.checkedAt))}</span>}
+    <button type="button" className="cv-button" onClick={refresh} disabled={loading||busy}><RefreshCw size={16}/>{loading?'Actualizando…':'Actualizar ahora'}</button>
+   </div>}
   </header>
   {notice&&<p className="cv-notice" role="status">{notice}</p>}
-  {error&&<div className="cv-error" role="alert">{error} <button type="button" className="cv-text-button" onClick={()=>{setError('');setRetry(value=>value+1);}}>Actualizar</button></div>}
+  {error&&<div className="cv-error" role="alert">{error}</div>}
   {!data&&!error&&<p className="cv-muted" role="status">Cargando convenios…</p>}
   {data&&!selected&&<>
    <div className="cv-toolbar">
@@ -348,11 +382,14 @@ export default function ConveniosWorkspace({permission,actor}){
    {staffRecord&&preview&&<><p className="cv-notice">Vista PDV de la versión guardada.</p><OfferContents offer={staffRecord.current} directory={data.directory}/></>}
    {staffRecord&&!editing&&!preview&&<>
     <StaffDetails key={staffRecord.id+':'+staffRecord.revision} record={staffRecord} directory={data.directory} coordinator={coordinator} onAction={act} busy={busy}/>
-    <div className="cv-actions cv-duplicate"><button type="button" className="cv-button" disabled={busy} onClick={()=>act({action:'create',details:{...details,title:'Copia de '+details.title.slice(0,141),benefits:details.benefits.map(benefit=>({
+    <div className="cv-actions cv-duplicate"><button type="button" className="cv-button" disabled={busy} onClick={()=>{
+     const {artwork,...fields}=details;
+     act({action:'create',copyArtwork:Boolean(artwork),details:{...fields,title:'Copia de '+details.title.slice(0,141),benefits:details.benefits.map(benefit=>({
      ...benefit,
      ...(['gift','pick'].includes(benefitMode(details,benefit))?{code:''}:{}),
      ...(benefit.mode==='consumption'?{beneficiaries:[]}:{}),
-    }))}})}><Copy size={15}/>Duplicar como borrador</button></div>
+    }))}});
+    }}><Copy size={15}/>Duplicar como borrador</button></div>
    </>}
    {staffRecord&&!preview&&<Activity record={staffRecord}/>}
    {!record&&!newOffer&&<p className="cv-empty">Esta ficha ya no está disponible.</p>}

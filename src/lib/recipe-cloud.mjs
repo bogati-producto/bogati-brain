@@ -7,11 +7,11 @@ export function cloudCredentials(){
   ?{url:process.env.BOGATI_PREVIEW_SUPABASE_URL,key:process.env.BOGATI_PREVIEW_SUPABASE_SECRET_KEY}
   :{url:process.env.SUPABASE_URL,key:process.env.SUPABASE_SECRET_KEY||process.env.SUPABASE_SERVICE_ROLE_KEY};
 }
-export async function supabaseRows(table,query,{method='GET',body,fetcher=fetch}={}){
+export async function supabaseRows(table,query,{method='GET',body,fetcher=fetch,prefer='return=representation'}={}){
  const {url,key}=cloudCredentials();
- const moduleName=table==='convenios_store'?'Convenios':'Producto';
+ const moduleName=table.startsWith('convenios_')?'Convenios':'Producto';
  if(!url||!key)throw new RecipeError('Falta configurar Supabase para '+moduleName+'.',503,'supabase_config_missing');
- const headers={apikey:key,'Content-Type':'application/json',Prefer:'return=representation'};
+ const headers={apikey:key,'Content-Type':'application/json',Prefer:prefer};
  if(!key.startsWith('sb_secret_'))headers.Authorization='Bearer '+key;
  let response;try{response=await fetcher(url.replace(/\/$/,'')+'/rest/v1/'+table+'?'+query,{method,headers,body:body?JSON.stringify(body):undefined,cache:'no-store',signal:AbortSignal.timeout(15000)});}catch{throw new RecipeError('No se pudo conectar con la base de Bogati. Intenta de nuevo.',503,'supabase_unreachable');}
  if(!response.ok)throw new RecipeError('No se pudo acceder a la base de '+moduleName+'. Revisa su instalación y permisos.',503,'supabase_request_failed');

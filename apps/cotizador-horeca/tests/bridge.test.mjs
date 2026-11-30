@@ -87,12 +87,17 @@ test('Production Horeca shares the live store and checks the signed account perm
   assert.equal((await request(integratedGet,'GET','api/state')).status,401);
   const state=await request(integratedGet,'GET','api/state',basic);
   assert.equal(state.status,200);
-  assert.equal((await state.json()).mode,'basic');
+  const basicState=await state.json();
+  assert.equal(basicState.mode,'basic');
+  assert.deepEqual(basicState.config.packagings.map(pack=>pack.price),[1.5,3]);
+  assert.ok(basicState.config.packagings.every(pack=>!Object.hasOwn(pack,'cost')));
+  const editorState=await (await request(integratedGet,'GET','api/state',editor)).json();
+  assert.deepEqual(editorState.config.packagings.map(pack=>pack.cost),[1.01,2.13]);
   assert.equal((await request(integratedPut,'PUT','api/config',basic)).status,403);
   const saved=await request(integratedPut,'PUT','api/config',editor);
   assert.equal(saved.status,200);
   assert.equal((await saved.json()).revision,config.revision+1);
-  assert.equal(fetchMock.mock.callCount(),7);
+  assert.equal(fetchMock.mock.callCount(),9);
  }finally{
   for(const [key,value] of Object.entries(previous)){
    if(value===undefined)delete process.env[key];

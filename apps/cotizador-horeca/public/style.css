@@ -113,6 +113,16 @@ table { width: 100%; border-collapse: collapse; font-size: 12px; text-align: lef
 th { padding: 8px; background: var(--surface); color: var(--muted); font-weight: 600; }
 td { padding: 8px; border-bottom: 1px solid var(--line); }
 td input, td select { min-width: 80px; }
+td input[type="checkbox"][data-config="packagings"] {
+  width: 16px;
+  height: 16px;
+  min-width: 0;
+  min-height: 0;
+  margin: 0;
+  padding: 0;
+  vertical-align: middle;
+  accent-color: var(--accent);
+}
 .right { text-align: right; }
 .empty { padding: 30px 16px; text-align: center; color: var(--muted); }
 .empty h2 { margin-top: 8px; color: #28241f; }

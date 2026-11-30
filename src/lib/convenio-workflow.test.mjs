@@ -2,10 +2,12 @@ import assert from 'node:assert/strict';
 import {mkdtempSync,rmSync,writeFileSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import path from 'node:path';
+import {DatabaseSync} from 'node:sqlite';
 import test from 'node:test';
 import {issueRecipeSession} from './recipe-auth.mjs';
 import {activeStaffOffers,changeOffer,expiredStaffOffers,pdvOffers,staffOffers} from './convenio-workflow.mjs';
-import {editableOffer,formatRedemptionLimit,offerAvailability,offerClock,offerEmail,searchable} from './convenio-display.mjs';
+import {currentPublishedOffer,duplicateBenefit,editableOffer,formatRedemptionLimit,matchPastedPdvs,offerAvailability,offerClock,offerEmail,searchable} from './convenio-display.mjs';
+import {openConvenioStore} from './convenio-store.mjs';
 import {GET,POST} from '../app/api/recipes/convenios/route.js';
 import {POST as saveAccess} from '../app/api/recipes/access/route.js';
 import {POST as signIn} from '../app/api/recipes/session/route.js';
@@ -18,6 +20,7 @@ const product={id:'reviewer',credentialVersion:'test',email:'producto@bogati.ec'
 const branch=(pdv,email)=>({id:pdv.id,credentialVersion:'test',email,role:'viewer',convenios:'pdv',pdvId:pdv.id});
 const benefit={title:'2 Tuli Bogati por $5,50',products:'2 Tuli Bogati',charge:'$5,50',instructions:'Registra 2 Tuli Bogati en la factura.'};
 const promo={title:benefit.title,type:'Descuento',requester:'Eduardo Naula',pdvIds:[colon.id,chillogallo.id],startsOn:'2026-11-27',endsOn:'2026-12-26',opens:'09:30',closes:'19:00',notes:'Observaciones internas',benefits:[benefit]};
+const artwork='data:image/jpeg;base64,/9j/2Q==';
 
 test('Convenio and PDV searches allow repeated spaces and accented names',()=>{
  assert.ok(searchable(promo.title).includes(searchable(' Tuli  Bogati ')));
@@ -25,11 +28,72 @@ test('Convenio and PDV searches allow repeated spaces and accented names',()=>{
  assert.equal(searchable('   '),'');
 });
 
+test('Pasting PDVs accepts spreadsheet cells, skips zone metadata and reports unmatched names',()=>{
+ const text='PDV\r\n  PICH QUITO   NORTE LA COLÓN\tZONA 6\tJIHANA\n\n| PICH QUITO SUR CHILLOGALLO |\n| ZONA 1 |\n| YESSENIA |\nPICH QUITO NORTE LA COLON\nPICH QUITO SUR LOCAL NUEVO';
+ assert.deepEqual(matchPastedPdvs(text,directory),{ids:[colon.id,chillogallo.id],unmatched:['PICH QUITO SUR LOCAL NUEVO']});
+});
+
+test('A duplicated benefit preserves dates and its own PDV selection and clears a unique code',()=>{
+ const original={...benefit,id:'source',mode:'pick',code:'PAUTE1',pdvIds:[colon.id],startsOn:'2026-11-27',scope:'selected'};
+ const copy=duplicateBenefit(original,'new');
+ assert.deepEqual(copy,{...original,id:'new',title:'',code:''});
+ copy.pdvIds.push(chillogallo.id);
+ assert.deepEqual(original.pdvIds,[colon.id]);
+});
+
 test('La Colón has a recurring schedule in Guayaquil and stops at the final closing time',()=>{
  assert.equal(offerAvailability(promo,new Date('2026-11-27T14:29:59Z')).status,'later');
  assert.equal(offerAvailability(promo,new Date('2026-11-27T14:30:00Z')).status,'active');
  assert.equal(offerAvailability(promo,new Date('2026-11-28T00:00:00Z')).status,'later');
  assert.equal(offerAvailability(promo,new Date('2026-12-27T00:00:00Z')).status,'expired');
+});
+
+test('The last loaded list advances daily hours and hides individual expired benefits offline',()=>{
+ const day='2026-11-27';
+ const first={...promo,startsOn:day,endsOn:day};
+ const second={...first,endsOn:'2026-12-01'};
+ const offer={details:{format:2,benefits:[first,second]}};
+ const beforeOpening=currentPublishedOffer(offer,{date:day,time:'09:29'});
+ assert.equal(beforeOpening.availability.status,'later');
+ assert.equal(currentPublishedOffer(offer,{date:day,time:'09:30'}).availability.status,'active');
+ const afterClosing=currentPublishedOffer(offer,{date:day,time:'19:00'});
+ assert.equal(afterClosing.availability.status,'later');
+ assert.equal(afterClosing.details.benefits.length,1);
+ assert.equal(currentPublishedOffer(offer,{date:'2026-12-01',time:'19:00'}),null);
+});
+
+test('SQLite migrates repeated old artwork without changing revisions or historical versions',()=>{
+ const temporary=mkdtempSync(path.join(tmpdir(),'bogati-artwork-'));
+ const previous=process.env.BOGATI_CONVENIOS_FILE;
+ const file=path.join(temporary,'offers.sqlite');
+ process.env.BOGATI_CONVENIOS_FILE=file;
+ const before={id:'66a58fbf-e68a-4c63-bde2-346a85d32e2e',revision:2,versions:[
+  {number:1,details:{artwork},confirmations:[]},
+  {number:2,details:{artwork},confirmations:[]},
+ ]};
+ try{
+  const old=new DatabaseSync(file);
+  old.exec('CREATE TABLE offers (id TEXT PRIMARY KEY, updated_at TEXT NOT NULL, value TEXT NOT NULL)');
+  old.prepare('INSERT INTO offers VALUES (?,?,?)').run(before.id,'2026-11-29T00:00:00Z',JSON.stringify(before));
+  old.close();
+  const store=openConvenioStore();
+  try{
+   const [row]=store.read();
+   const id=row.versions[0].details.artwork;
+   assert.match(id,/^[0-9a-f]{64}$/);
+   assert.equal(store.readArtwork(id),artwork);
+   const expected=structuredClone(before);
+   for(const version of expected.versions)version.details.artwork=id;
+   assert.deepEqual(row,expected);
+   const check=new DatabaseSync(file,{readOnly:true});
+   try{assert.equal(check.prepare('SELECT count(*) AS total FROM artwork').get().total,1);}
+   finally{check.close();}
+  }finally{store.close();}
+ }finally{
+  if(previous===undefined)delete process.env.BOGATI_CONVENIOS_FILE;
+  else process.env.BOGATI_CONVENIOS_FILE=previous;
+  rmSync(temporary,{recursive:true,force:true});
+ }
 });
 
 test('A convenio card publishes its institution logo with the confirmed version',()=>{
@@ -279,6 +343,7 @@ async function verifyPdvAccess(storage){
  };
  try{
   const source=testDirectory.map(pdv=>pdv.name).join('\n');
+  const images=new Map();
   let conflict=false;
   if(storage==='supabase'){
    const offers=new Map([['directory',{id:'directory',revision:0,value:{source}}]]);
@@ -287,7 +352,7 @@ async function verifyPdvAccess(storage){
     const url=new URL(input);
     assert.equal(url.origin,env.SUPABASE_URL);
     assert.equal(headers.apikey,env.SUPABASE_SECRET_KEY);
-    const table=url.pathname==='/rest/v1/convenios_store'?offers:accounts;
+    const table=url.pathname==='/rest/v1/convenios_store'?offers:url.pathname==='/rest/v1/convenios_artwork'?images:accounts;
     const id=url.searchParams.get('id')?.slice(3);
     const revision=url.searchParams.get('revision')?.slice(3);
     if(method==='GET'){
@@ -296,6 +361,11 @@ async function verifyPdvAccess(storage){
     }
     const change=JSON.parse(body);
     if(method==='POST'){
+     if(table===images){
+      assert.match(headers.Prefer,/resolution=ignore-duplicates/);
+      for(const row of change)table.set(row.id,row);
+      return Response.json(change.map(({id})=>({id})));
+     }
      assert.equal(table.has(change.id),false);
      table.set(change.id,change);
      return Response.json([{id:change.id}]);
@@ -318,7 +388,7 @@ async function verifyPdvAccess(storage){
   assert.equal((await call(null)).status,401);
   assert.equal((await call(unassigned)).status,403);
   const {date}=offerClock(new Date());
-  const details={...promo,format:2,type:'Promoción',benefits:[{
+  const details={...promo,format:2,type:'Convenio',partner:'Empresa de prueba',artwork,benefits:[{
    ...benefit,mode:'discount',discountTarget:'product',discountValue:'2 por $5,50',scope:'selected',pdvIds:[colon.id],startsOn:date,endsOn:date,
   }]};
   assert.equal((await call(local,{action:'create',details})).status,403);
@@ -326,6 +396,11 @@ async function verifyPdvAccess(storage){
   assert.equal(create.status,200);
   let {id,records:[initial]}=await create.json();
   let revision=initial.revision;
+  const photoPath=initial.current.details.artwork;
+  assert.match(photoPath,/^\/api\/recipes\/convenios\?offer=.*&artwork=[0-9a-f]{64}$/);
+  const photo=(path,user,etag)=>GET(new Request(origin+path,{headers:{Cookie:cookieFor(user),...(etag?{'If-None-Match':etag}:{})}}));
+  assert.equal((await photo(photoPath,local)).status,404);
+  assert.equal((await photo(photoPath,community)).status,404);
   const mutate=async (user,action,data={})=>{
    const response=await call(user,{id,revision,action,...data});
    assert.equal(response.status,200);
@@ -336,7 +411,9 @@ async function verifyPdvAccess(storage){
    conflict=true;
    assert.equal((await call(author,{id,revision,action:'submit',details})).status,409);
   }
-  await mutate(author,'submit',{details});
+  const {artwork:omittedArtwork,...retainedDetails}=details;
+  assert.equal(omittedArtwork,artwork);
+  await mutate(author,'submit',{details:retainedDetails});
   assert.equal((await call(author,{id,revision,action:'approve'})).status,403);
   assert.deepEqual((await (await call(community)).json()).records,[]);
   assert.equal((await (await call(product)).json()).records[0].current.state,'review');
@@ -353,13 +430,34 @@ async function verifyPdvAccess(storage){
   assert.equal(view.directory,undefined);
   assert.equal(view.expired,undefined);
   assert.equal(view.records[0].details.notes,undefined);
+  assert.ok(view.checkedAt);
+  assert.equal(view.records[0].details.artwork,photoPath);
+  const original=await photo(photoPath,local);
+  const etag=original.headers.get('etag');
+  assert.equal(original.status,200);
+  assert.equal(original.headers.get('content-type'),'image/jpeg');
+  assert.equal(Buffer.from(await original.arrayBuffer()).toString('base64'),artwork.split(',')[1]);
+  assert.equal((await photo(photoPath,local,etag)).status,304);
+  assert.equal((await photo(photoPath,other,etag)).status,404);
   assert.deepEqual((await (await call(other)).json()).records,[]);
   const communityView=await (await call(community)).json();
   assert.deepEqual(communityView.records,[]);
   assert.equal(communityView.expired,undefined);
   assert.deepEqual(communityView.active.map(item=>[item.id,item.locations]),[[id,[colon.name]]]);
+  await mutate(author,'revise');
+  const afterRevision=await (await call(author)).json();
+  assert.equal(afterRevision.records[0].current.details.artwork,photoPath);
+  const copy={action:'create',copyArtwork:true,id,revision,details:{...retainedDetails,title:'Copia de prueba'}};
+  assert.equal((await call(community,copy)).status,404);
+  const duplicated=await (await call(author,copy)).json();
+  const reference=duplicated.records.find(item=>item.id===duplicated.id).current.details.artwork;
+  assert.notEqual(reference,photoPath);
+  assert.equal(new URL(origin+reference).searchParams.get('artwork'),new URL(origin+photoPath).searchParams.get('artwork'));
+  assert.equal((await photo(reference,author)).status,200);
+  assert.equal((await photo(reference,local)).status,404);
+  if(storage==='supabase')assert.equal(images.size,1);
 
-  const national={...details,title:'Promoción nacional',benefits:[{...details.benefits[0],title:'Beneficio nacional',scope:'national'}]};
+  const national={...retainedDetails,type:'Promoción',title:'Promoción nacional',benefits:[{...details.benefits[0],title:'Beneficio nacional',scope:'national'}]};
   const createdNational=await call(author,{action:'create',details:national});
   assert.equal(createdNational.status,200);
   const nationwide=await createdNational.json();

@@ -55,7 +55,7 @@ function consumptionBeneficiaries(value){
  }
  return entries;
 }
-function draftDetails(data,pdvs,coordinator,previous){
+function draftDetails(data,pdvs,coordinator,previous,copiedArtwork){
  assert(data&&typeof data==='object','Falta la ficha.');
  const title=str(data.title,150,'Nombre');
  assert(title,'Escribe el nombre de la ficha.');
@@ -120,11 +120,12 @@ function draftDetails(data,pdvs,coordinator,previous){
  const agreement=offerGroups[data.type]==='agreement';
  const coupons=agreement?data.couponQuantity??null:null;
  assert(coupons===null||(Number.isSafeInteger(coupons)&&coupons>0),'Ingresa una cantidad entera de cupones.');
- const artwork=agreement?data.artwork||'':'';
+ const retainedArtwork=copiedArtwork??previous?.artwork??'';
+ const artwork=agreement?(data.artwork===undefined?retainedArtwork:data.artwork||''):'';
  assert(typeof artwork==='string','Selecciona una imagen para el convenio.');
  return {
   title,type:data.type,partner:structured&&!agreement?'':str(data.partner,120,'Empresa'),requester:str(data.requester,120,'Solicitante'),
-  ...(agreement?{partnerLogoUrl:media(data.partnerLogoUrl,'el logo de la institución'),couponQuantity:coupons,artwork:artwork?validateRecipePhoto(artwork):''}:{}),
+  ...(agreement?{partnerLogoUrl:media(data.partnerLogoUrl,'el logo de la institución'),couponQuantity:coupons,artwork:artwork&&artwork!==retainedArtwork?validateRecipePhoto(artwork):artwork}:{}),
   ...terms,notes:str(data.notes,1500,'Observaciones para TI'),benefits:entries,
  };
 }
@@ -173,8 +174,13 @@ export function changeOffer(record,body,actor,pdvs,now=new Date()){
  let note='';
  let eventPdvs=[];
  if(body.action==='create'){
-  assert(!record,'Esa ficha ya existe.',409);
-  next={id:randomUUID(),author:actor.email,revision:0,activity:[],versions:[newVersion(draftDetails(body.details,pdvs,coordinator),1)]};
+  let copiedArtwork;
+  if(body.copyArtwork===true){
+   assert(record&&owner(record,actor),'No encontramos esa ficha.',404);
+   assert(record.revision===body.revision,'Otra persona guardó esta ficha. Actualiza antes de continuar.',409);
+   copiedArtwork=latest(record).details.artwork;
+  }else assert(!record,'Esa ficha ya existe.',409);
+  next={id:randomUUID(),author:actor.email,revision:0,activity:[],versions:[newVersion(draftDetails(body.details,pdvs,coordinator,undefined,copiedArtwork),1)]};
  }else{
   assert(next&&owner(next,actor),'No encontramos esa ficha.',404);
   assert(next.revision===body.revision,'Otra persona guardó esta ficha. Actualiza antes de continuar.',409);
