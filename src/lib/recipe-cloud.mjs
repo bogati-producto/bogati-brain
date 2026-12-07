@@ -1,4 +1,4 @@
-import {RecipeError} from './recipe-errors.mjs';
+import {RecipeError,convenioCodeConflict} from './recipe-errors.mjs';
 export const cloudEnabled=()=>Boolean(process.env.VERCEL||process.env.RECIPE_STORAGE==='supabase');
 export function cloudCredentials(){
  if(process.env.VERCEL&&!['preview','production'].includes(process.env.VERCEL_ENV))return {url:undefined,key:undefined};
@@ -14,7 +14,13 @@ export async function supabaseRows(table,query,{method='GET',body,fetcher=fetch,
  const headers={apikey:key,'Content-Type':'application/json',Prefer:prefer};
  if(!key.startsWith('sb_secret_'))headers.Authorization='Bearer '+key;
  let response;try{response=await fetcher(url.replace(/\/$/,'')+'/rest/v1/'+table+'?'+query,{method,headers,body:body?JSON.stringify(body):undefined,cache:'no-store',signal:AbortSignal.timeout(15000)});}catch{throw new RecipeError('No se pudo conectar con la base de Bogati. Intenta de nuevo.',503,'supabase_unreachable');}
- if(!response.ok)throw new RecipeError('No se pudo acceder a la base de '+moduleName+'. Revisa su instalación y permisos.',503,'supabase_request_failed');
+ if(!response.ok){
+  if(table==='convenios_store'&&response.status===409){
+   const error=await response.json().catch(()=>null);
+   if(error?.code==='PT409'&&error.message==='convenios_code_conflict')throw convenioCodeConflict();
+  }
+  throw new RecipeError('No se pudo acceder a la base de '+moduleName+'. Revisa su instalación y permisos.',503,'supabase_request_failed');
+ }
  return response.json();
 }
 const call=(query,method,body,fetcher)=>supabaseRows('producto_store',query,{method,body,fetcher});

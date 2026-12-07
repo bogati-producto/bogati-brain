@@ -94,7 +94,7 @@ function CommercialFields({state,recipe,market,mode,editable,save,busy,lists}){
  const historical=historicalSale(recipe,summary,market,mode);
  const metrics=recipeSaleMetrics(recipe,summary,market,mode);
  const money=(value,digits=2)=>value==null?'—':new Intl.NumberFormat('es-EC',{style:'currency',currency:market.country==='ES'?'EUR':'USD',minimumFractionDigits:digits,maximumFractionDigits:digits}).format(value);
- const showPackPricing=mode==='delivery'||Boolean(saved?.packPricing);
+ const showPackPricing=!summary.linkedPackPricing&&(mode==='delivery'||Boolean(saved?.packPricing));
  async function submit(event){
   event.preventDefault();
   const packPricing=showPackPricing?{cost:numberOrNull(packCost),pvp:numberOrNull(packPvp),code:packCode.trim()}:undefined;
@@ -110,9 +110,9 @@ function CommercialFields({state,recipe,market,mode,editable,save,busy,lists}){
   </dl>
   {historical?.total!=null&&metrics.costLabel!=='Costo histórico'&&<p className="rc-muted">Costo en la ficha histórica · {money(historical.total)}</p>}
   {historical?.commercialConflict&&<p className="rc-muted">La ficha histórica tiene cifras de rentabilidad pendientes de conciliar con el PVP.</p>}
-  {saved?.packPricing&&(saved.packPricing.cost!=null||saved.packPricing.pvp!=null)&&<dl className="recipe-sheet-metrics">
-   <div><dt>Envase{saved.packPricing.code?' · '+saved.packPricing.code:''}</dt><dd>{money(saved.packPricing.cost,4)} <small>costo PDV sin IVA</small></dd></div>
-   <div><dt>PVP del envase con IVA</dt><dd>{money(saved.packPricing.pvp)}</dd></div>
+  {(summary.packPerUnit!=null||summary.packPvp!=null)&&<dl className="recipe-sheet-metrics">
+   <div><dt>Pack{saved?.packPricing?.code?' · '+saved.packPricing.code:''}</dt><dd>{summary.packPerUnit==null?'Pendiente':money(summary.packPerUnit,4)} <small>costo PDV sin IVA</small></dd></div>
+   <div><dt>PVP del pack con IVA</dt><dd>{money(summary.packPvp)}</dd></div>
   </dl>}
   {summary.legacyPrice&&<p className="rc-muted">Confirma el PVP y sus impuestos para calcular el margen vigente.</p>}
   {saved?.pvp!=null&&summary.net==null&&<p className="rc-muted">Impuestos del PVP por confirmar.</p>}
@@ -202,12 +202,12 @@ export default function RecipeSheet({state,recipe,editable,editor,save,busy,open
    </>}</EditGroup>:<ReadGroup title="Datos de la receta"><p>{recipe.name} · {recipe.category}</p><p>{recipe.type==='venta'?'Producto de venta':'Lista reutilizable'}</p>{Boolean(recipe.tags?.length)&&<p>{recipe.tags.join(' · ')}</p>}{recipe.media?.filter(link=>link.type!=="image").map(link=><a key={link.url} href={link.url} target="_blank" rel="noreferrer">{link.type==='image'?'Ver foto':link.type==='video'?'Ver video':'Abrir enlace'}</a>)}</ReadGroup>}
   </div>}
   {editor&&recipe.costReferenceNote&&<ReadGroup title="Nota de costeo"><p>{recipe.costReferenceNote}</p></ReadGroup>}
-  {editor&&recipe.type==='venta'&&<section id="recipe-commercial" className="rc-card recipe-sheet-group">
+  {editor&&(recipe.type==='venta'||recipe.packPresentation)&&<section id="recipe-commercial" className="rc-card recipe-sheet-group">
    <h2>Precios e impuestos</h2>
    {editable&&<AddLocation onSelect={onMarketChange}/>}
    {selectedMarket.country==='US'&&!selectedMarket.city&&!selectedMarket.region?<p>Selecciona una franquicia en la cabecera.</p>:<>
     <p className="recipe-sheet-context">{[countryNames[selectedMarket.country],selectedMarket.city||selectedMarket.region,modes.find(([id])=>id===mode)?.[1]].filter(Boolean).join(' · ')}</p>
-    <CommercialFields key={marketPriceKey(selectedMarket)+':'+mode} state={state} recipe={recipe} market={selectedMarket} mode={mode} editable={editable} save={save} busy={busy} lists={lists.filter(item=>item.field==='baseId')}/>
+    <CommercialFields key={marketPriceKey(selectedMarket)+':'+mode} state={state} recipe={recipe} market={selectedMarket} mode={recipe.packPresentation?'servir':mode} editable={editable} save={save} busy={busy} lists={lists.filter(item=>item.field==='baseId')}/>
    </>}
   </section>}
  </div>;

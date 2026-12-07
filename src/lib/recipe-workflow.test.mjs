@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {applyRecipeAction} from './recipe-actions.mjs';
 import {viewerCatalog,salesSummary} from './recipe-workflow.mjs';
+import {convenioProductSummaries} from './convenio-product-provider.mjs';
 
 const seed=()=>({
  revision:0,history:[],recipes:[],
@@ -28,6 +29,17 @@ const price=(state,id,overrides={})=>act(state,{
 });
 const publish=(state,id)=>act(act(state,{type:'submitRecipe',id}),{type:'publishRecipe',id});
 const activate=(state,id)=>act(state,{type:'setRecipeActive',id,active:true});
+
+test('Convenios recomputes the presentation cost when master ingredient costs change',()=>{
+ const state=create(seed(),draft('Waffle Bogati'));
+ const id=addedId(state);
+ const product=price(state,id);
+ const delivery=current=>convenioProductSummaries(current).find(item=>item.id===id).modes.delivery;
+ assert.ok(Math.abs(delivery(product).cost-.3)<1e-9);
+ product.materials.find(item=>item.id==='milk').price=.02;
+ assert.ok(Math.abs(delivery(product).cost-.4)<1e-9);
+ assert.equal(delivery(product).pvp,2.3);
+});
 
 test('development moves through review, publication and explicit PDV activation',()=>{
  let state=create(seed());

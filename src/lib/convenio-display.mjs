@@ -28,7 +28,13 @@ export function editableOffer(details){
  })};
 }
 export const offerStates={draft:'Borrador',review:'En revisión',returned:'Devuelta',approved:'Aprobada',sent:'Enviada a TI',confirmed:'Confirmada en caja'};
-export const offerEvents={create:'Borrador creado',save:'Borrador guardado',submit:'Enviada a revisión',return:'Devuelta con observaciones',approve:'Aprobada por Producto',sent:'Correo enviado a TI',confirm:'Activación de TI registrada',revise:'Nueva versión',setGiftCode:'Código de Gift Card guardado'};
+export const offerEvents={create:'Borrador creado',save:'Borrador guardado',submit:'Enviada a revisión',return:'Devuelta con observaciones',approve:'Aprobada por Producto',sent:'Correo enviado a TI',confirm:'Activación de TI registrada',revise:'Nueva versión',setGiftCode:'Código de Gift Card guardado',archive:'Ficha archivada',restore:'Ficha restaurada',delete:'Borrador eliminado'};
+
+export function unsubmittedOffer(record){
+ const version=record.current??record.versions.at(-1);
+ return version.number===1&&version.state==='draft'&&!version.confirmations.length&&
+  !record.activity.some(event=>event.action==='submit');
+}
 
 export const searchable=word=>String(word??'').normalize('NFD').replace(/\p{M}/gu,'').toLowerCase().trim().replace(/\s+/g,' ');
 export function matchPastedPdvs(text,directory){

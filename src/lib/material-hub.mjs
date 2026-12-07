@@ -49,7 +49,7 @@ export function usesOf(state,id){
  while(changed){changed=false;for(const m of state.materials)if(!materials.has(m.id)&&m.components?.some(c=>materials.has(c.materialId))){materials.add(m.id);changed=true;}}
  const packs=(state.packs||[]).filter(p=>!p.migratedToLdm&&p.items.some(i=>materials.has(i.materialId)));
  const recipes=new Set((state.recipes||[]).filter(r=>r.ingredients.some(i=>materials.has(i.materialId))||Object.values(r.packIds||{}).some(p=>packs.some(x=>x.id===p))).map(r=>r.id));
- changed=true;while(changed){changed=false;for(const r of state.recipes||[])if(!recipes.has(r.id)&&r.ingredients.some(i=>recipes.has(i.baseId))){recipes.add(r.id);changed=true;}}
+ changed=true;while(changed){changed=false;for(const r of state.recipes||[])if(!recipes.has(r.id)&&(r.ingredients.some(i=>recipes.has(i.baseId)||packs.some(p=>p.id===i.packId))||Object.values(r.packIds||{}).some(id=>recipes.has(id))||Object.values(r.marketPrices||{}).some(entry=>Object.values(entry.modes||{}).some(mode=>recipes.has(mode.packId)||packs.some(p=>p.id===mode.packId))))){recipes.add(r.id);changed=true;}}
  return {materials:[...materials].filter(x=>x!==id),packs:packs.map(p=>p.id),recipes:[...recipes]};
 }
 export function projectMarket(state,context){return {...state,marketProjected:true,marketContext:structuredClone(context),materials:state.materials.map(m=>{const c=materialCost(state,m.id,context);return {...m,price:c.price,costIssue:c.issue,currency:c.currency};})};}

@@ -1,7 +1,7 @@
 import {DatabaseSync} from 'node:sqlite';
 import {mkdirSync} from 'node:fs';
 import path from 'node:path';
-import {changeOffer} from './convenio-workflow.mjs';
+import {changeOffer,validateOfferCodeRegistry} from './convenio-workflow.mjs';
 import {cloudEnabled,supabaseRows} from './recipe-cloud.mjs';
 import {RecipeError} from './recipe-errors.mjs';
 import {separateArtwork} from './convenio-artwork.mjs';
@@ -42,10 +42,11 @@ export function openConvenioStore(){
  }catch(error){db.close();throw error;}
  function readOffer(id){
   const row=offerId(id)?db.prepare('SELECT value FROM offers WHERE id=?').get(id):null;
-  return row?JSON.parse(row.value):null;
+  const record=row?JSON.parse(row.value):null;
+  return record?.deleted?null:record;
  }
  return {
-  read(){return db.prepare('SELECT value FROM offers ORDER BY updated_at DESC,id').all().map(row=>JSON.parse(row.value));},
+  read(){return db.prepare("SELECT value FROM offers WHERE json_extract(value,'$.deleted') IS NULL ORDER BY updated_at DESC,id").all().map(row=>JSON.parse(row.value));},
   readOffer,
   readArtwork(id){return db.prepare('SELECT jpeg FROM artwork WHERE id=?').get(id)?.jpeg;},
   change(body,actor,directory){
@@ -53,7 +54,8 @@ export function openConvenioStore(){
    try{
     const previous=body.action!=='create'||body.copyArtwork===true?readOffer(body.id):null;
     const record=changeOffer(previous,body,actor,directory);
-    saveLocalArtwork(db,record);
+    validateOfferCodeRegistry(record,body.action,()=>this.read());
+    if(!record.deleted)saveLocalArtwork(db,record);
     db.prepare('INSERT INTO offers(id,updated_at,value) VALUES(?,?,?) ON CONFLICT(id) DO UPDATE SET updated_at=excluded.updated_at,value=excluded.value')
      .run(record.id,record.updatedAt,JSON.stringify(record));
     db.exec('COMMIT');
@@ -68,7 +70,7 @@ const cloudConvenioStore={
  async readOffer(id){
   if(!offerId(id))return null;
   const [row]=await supabaseRows('convenios_store','id=eq.'+id+'&select=value');
-  return row?.value??null;
+  return row?.value?.deleted?null:row?.value??null;
  },
  async readArtwork(id){
   const [row]=await supabaseRows('convenios_artwork','id=eq.'+id+'&select=jpeg');
@@ -81,7 +83,7 @@ const cloudConvenioStore={
   for(;;){
    const cursor=after?'&id=gt.'+after:'';
    const page=await supabaseRows('convenios_store','select=id,value&order=id.asc&limit='+limit+'&id=neq.directory'+cursor);
-   records.push(...page.map(row=>row.value));
+   records.push(...page.filter(row=>!row.value.deleted).map(row=>row.value));
    if(page.length<limit)break;
    after=page.at(-1).id;
   }
@@ -91,8 +93,8 @@ const cloudConvenioStore={
   const creating=body.action==='create';
   const previous=(!creating||body.copyArtwork===true)?await this.readOffer(body.id):null;
   const record=changeOffer(previous,body,actor,directory);
-  const images=separateArtwork(record);
-  if(images.size){
+  const images=record.deleted?null:separateArtwork(record);
+  if(images?.size){
    await supabaseRows('convenios_artwork','on_conflict=id&select=id',{
     method:'POST',body:[...images].map(([id,jpeg])=>({id,jpeg})),
     prefer:'resolution=ignore-duplicates,return=representation',

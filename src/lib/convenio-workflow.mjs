@@ -1,13 +1,29 @@
 import {randomUUID} from 'node:crypto';
-import {RecipeError} from './recipe-errors.mjs';
+import {RecipeError,convenioCodeConflict} from './recipe-errors.mjs';
 import {validateRecipePhoto} from './recipe-photo.mjs';
-import {availabilityAt,billingModes,offerAvailability,offerClock,offerGroups,offerMediaUrl,offerTypes,redemptionScopes} from './convenio-display.mjs';
+import {availabilityAt,benefitMode,billingModes,caseType,offerAvailability,offerClock,offerGroups,offerMediaUrl,offerTypes,redemptionScopes,unsubmittedOffer} from './convenio-display.mjs';
+import {campaignScenario,campaignTotals} from './convenio-costing.mjs';
 
 const assert=(condition,message,status=400)=>{if(!condition)throw new RecipeError(message,status);};
 const canDraft=state=>state==='draft'||state==='returned';
 const canRevise=state=>['approved','sent','confirmed'].includes(state);
 const owner=(record,actor)=>actor.convenios==='coordinator'||record.author===actor.email;
 const latest=record=>record.versions.at(-1);
+function cardCodes(details){
+ return details.benefits.flatMap(benefit=>{
+  if(!['gift','pick'].includes(benefitMode(details,benefit)))return [];
+  const code=benefit.code?.trim().toUpperCase();
+  return code?[code]:[];
+ });
+}
+const checkCodes=action=>!['archive','delete','return','revise'].includes(action);
+export function validateOfferCodeRegistry(record,action,readOthers){
+ if(!checkCodes(action))return;
+ const requested=new Set(cardCodes(latest(record).details));
+ if(requested.size&&readOthers().some(other=>other.id!==record.id&&other.versions.some(version=>cardCodes(version.details).some(code=>requested.has(code))))){
+  throw convenioCodeConflict();
+ }
+}
 const str=(value,max,field)=>{
  if(value==null)return '';
  assert(typeof value==='string'&&value.trim().length<=max,'Revisa el campo '+field+'.');
@@ -44,7 +60,8 @@ const checkoutSteps={
 function consumptionBeneficiaries(value){
  const rows=value??[];
  assert(Array.isArray(rows),'Revisa la lista de beneficiarios.');
- const entries=rows.map(row=>({name:str(row?.name,160,'Nombre del beneficiario'),cedula:str(row?.cedula,32,'Cédula del beneficiario')}))
+ const entries=rows.map(row=>({name:str(row?.name,160,'Nombre del beneficiario'),cedula:str(row?.cedula,32,'Cédula del beneficiario'),
+  ...(row?.allowance?{allowance:str(row.allowance,40,'Cupo individual')}:{})}))
   .filter(entry=>entry.name||entry.cedula);
  const cedulas=new Set();
  for(const entry of entries){
@@ -107,7 +124,8 @@ function draftDetails(data,pdvs,coordinator,{requester,previous,copiedArtwork}){
    ...schedule({...benefit,pdvIds:scope==='national'?pdvs.map(pdv=>pdv.id):benefit.pdvIds},pdvs),
    discountValue,
    ...(redemptionLimit===null?{}:{redemptionLimit,redemptionScope}),
-   allowance:mode==='consumption'?str(benefit.allowance,160,'Cupo de referencia'):'',
+   allowance:mode==='consumption'||mode==='gift'?str(benefit.allowance,160,'Cupo de referencia'):'',
+   ...(benefit.scenario?{scenario:campaignScenario(benefit.scenario)}:{}),
    ...(mode==='consumption'?{beneficiaries:consumptionBeneficiaries(benefit.beneficiaries)}:{}),
   };
  });
@@ -139,7 +157,6 @@ function validateSubmission(details){
  assert(details.benefits.length&&details.benefits.every(benefit=>benefit.title&&benefit.charge&&benefit.instructions),'Cada beneficio necesita un nombre, el cobro al cliente y los pasos de caja.');
  if(details.format!==2){validateSchedule(details);return;}
  assert(details.type!=='Convenio'||details.partner,'Identifica la institución del convenio.');
- const pickCodes=new Set();
  for(const benefit of details.benefits){
   validateSchedule(benefit);
   assert(benefit.mode,'Elige la modalidad de '+benefit.title+'.');
@@ -151,11 +168,6 @@ function validateSubmission(details){
    if(benefit.redemptionLimit!=null){
     assert(benefit.code,'Ingresa el código de canje de '+benefit.title+'.');
     assert(benefit.redemptionScope,'Indica el alcance del límite de canjes de '+benefit.title+'.');
-   }
-   if(benefit.code){
-    const code=benefit.code.toUpperCase();
-    assert(!pickCodes.has(code),'Usa un beneficio por cada código de Pick & Gift en esta ficha.');
-    pickCodes.add(code);
    }
   }
   if(benefit.mode==='consumption'){
@@ -173,28 +185,54 @@ export function changeOffer(record,body,actor,pdvs,now=new Date()){
  let next=record?structuredClone(record):null;
  let note='';
  let eventPdvs=[];
+ function submit(version){
+  validateSubmission(version.details);
+  eventPdvs=version.details.pdvIds;
+  version.state='review';
+  if(body.serverPricing)version.costing={at,benefits:version.details.benefits.flatMap(benefit=>{
+   const totals=campaignTotals(benefit.scenario,body.serverPricing,benefit.mode);
+   return totals?[{id:benefit.id,...totals}]:[];
+  })};
+ }
  if(body.action==='create'){
   let copiedArtwork;
   if(body.copyArtwork===true){
    assert(record&&owner(record,actor),'No encontramos esa ficha.',404);
    assert(record.revision===body.revision,'Otra persona guardó esta ficha. Actualiza antes de continuar.',409);
+   assert(!record.archived,'Restaura la ficha antes de duplicarla.',409);
    copiedArtwork=latest(record).details.artwork;
   }else assert(!record,'Esa ficha ya existe.',409);
   next={id:randomUUID(),author:actor.email,revision:0,activity:[],versions:[newVersion(draftDetails(body.details,pdvs,coordinator,{requester:actor.email,copiedArtwork}),1)]};
+  if(body.copyArtwork===true&&body.replica===true)next.replicatedFrom={id:record.id,title:latest(record).details.title};
+  if(body.submitNow===true){
+   next.activity.push({action:'create',version:1,at,actor:actor.email,note:'',pdvIds:[]});
+   submit(latest(next));
+  }
  }else{
   assert(next&&owner(next,actor),'No encontramos esa ficha.',404);
   assert(next.revision===body.revision,'Otra persona guardó esta ficha. Actualiza antes de continuar.',409);
+  assert(!next.archived||['restore','delete'].includes(body.action),'Restaura la ficha antes de continuar.',409);
   const version=latest(next);
   switch(body.action){
+   case 'delete':
+    assert(unsubmittedOffer(next),'Solo puedes eliminar un borrador que nunca se envió a aprobación.',409);
+    // Preserve the revision guard and discard the draft payload without requiring DELETE grants.
+    return {id:next.id,revision:next.revision+1,updatedAt:at,deleted:true};
+   case 'archive':
+   case 'restore':
+    assert(coordinator||unsubmittedOffer(next),'Solo Coordinación de Producto puede archivar o restaurar solicitudes enviadas.',403);
+    if(body.action==='archive')next.archived={at,actor:actor.email};
+    else{
+     assert(next.archived,'La ficha ya está fuera de Archivadas.',409);
+     delete next.archived;
+    }
+    break;
    case 'save':
    case 'submit':
     assert(canDraft(version.state),'Esta versión está en revisión o aprobada.',409);
     assert(version.details.format!==2||body.details?.format===2,'Actualiza la ficha para continuar.',409);
     version.details=draftDetails(body.details,pdvs,coordinator,{requester:next.author,previous:version.details});
-    if(body.action==='submit'){
-     validateSubmission(version.details);
-     version.state='review';
-    }
+    if(body.action==='submit')submit(version);
     break;
    case 'setGiftCode': {
     assert(coordinator,'Solo Coordinación de Producto puede definir el código de Gift Card.',403);
@@ -246,9 +284,13 @@ export function changeOffer(record,body,actor,pdvs,now=new Date()){
    default: throw new RecipeError('Acción desconocida.');
   }
  }
+ if(checkCodes(body.action)){
+  const codes=cardCodes(latest(next).details);
+  if(new Set(codes).size!==codes.length)throw convenioCodeConflict();
+ }
  next.revision++;
  next.updatedAt=at;
- next.activity.unshift({action:body.action,version:latest(next).number,at,actor:actor.email,note,pdvIds:eventPdvs});
+ next.activity.unshift({action:body.action==='create'&&body.submitNow===true?'submit':body.action,version:latest(next).number,at,actor:actor.email,note,pdvIds:eventPdvs});
  return next;
 }
 
@@ -268,6 +310,7 @@ function offerSnapshot(record,version,availability,publishedAt,benefits=version.
 }
 
 function publishedForPdv(record,pdvId,clock){
+ if(record.archived)return null;
  const {date,time}=clock;
  for(const version of record.versions.toReversed()){
   const {details}=version;
@@ -298,6 +341,7 @@ function publishedBenefit(benefit,availability){
  const snapshot={...benefit,availability};
  delete snapshot.pdvIds;
  delete snapshot.beneficiaries;
+ delete snapshot.scenario;
  return snapshot;
 }
 
@@ -342,7 +386,7 @@ export function activeStaffOffers(records,directory,now=new Date()){
  }).sort(newestFirst);
 }
 
-export function expiredStaffOffers(records,directory,now=new Date()){
+export function expiredStaffOffers(records,directory,now=new Date(),onlyPdvId){
  const names=new Map(directory.map(pdv=>[pdv.id,pdv.name]));
  return records.flatMap(record=>record.versions.flatMap(version=>{
   if(version.confirmations.length===0)return [];
@@ -350,7 +394,7 @@ export function expiredStaffOffers(records,directory,now=new Date()){
   return (separate?version.details.benefits:[version.details]).flatMap(terms=>{
    const availability=offerAvailability(terms,now);
    if(availability.status!=='expired')return [];
-   const validConfirmations=version.confirmations.filter(({pdvId,at})=>terms.pdvIds.includes(pdvId)&&offerAvailability(terms,new Date(at)).status!=='expired');
+   const validConfirmations=version.confirmations.filter(({pdvId,at})=>(!onlyPdvId||pdvId===onlyPdvId)&&terms.pdvIds.includes(pdvId)&&offerAvailability(terms,new Date(at)).status!=='expired');
    if(validConfirmations.length===0)return [];
    const pdvs=validConfirmations.map(({pdvId})=>({id:pdvId,name:names.get(pdvId)||pdvId.replaceAll('-',' ').toUpperCase()}));
    pdvs.sort((a,b)=>a.name.localeCompare(b.name,'es'));
@@ -358,4 +402,24 @@ export function expiredStaffOffers(records,directory,now=new Date()){
    return [{...snapshot,pdvs,...(separate?{archiveKey:terms.id}:{})}];
   });
  })).sort((a,b)=>b.details.endsOn.localeCompare(a.details.endsOn)||newestFirst(a,b));
+}
+
+// Minimal staff projection. Full fichas remain restricted to their owner and Product.
+export function offerRegister(records){
+ return records.flatMap(record=>{
+  const submittedVersion=Math.max(0,...record.activity.filter(event=>event.action==='submit').map(event=>event.version));
+  return record.versions.flatMap(version=>{
+  const {details,confirmations,number,state}=version;
+  const submissions=record.activity.filter(event=>event.action==='submit'&&event.version===number);
+  if(!submissions.length&&!confirmations.length)return [];
+  const nationalPdvs=new Set(details.format===2?details.benefits
+   .filter(benefit=>benefit.scope==='national').flatMap(benefit=>benefit.pdvIds):[]);
+  return [{
+   id:record.id,version:number,title:details.title,type:caseType(details),requester:record.author,state,
+   current:!record.archived&&number===submittedVersion,pdvIds:details.pdvIds,
+   submissions:submissions.map(event=>({at:event.at,pdvIds:event.pdvIds?.length?event.pdvIds:details.pdvIds})),
+   confirmations:confirmations.map(({at,pdvId})=>({at,pdvId,national:nationalPdvs.has(pdvId)})),
+  }];
+  });
+ });
 }

@@ -39,14 +39,18 @@ export function salesSummary(state,recipe,mode,market=recipe.market){
  const linked=context.recipes.find(list=>list.id===linkedId);
  const oldPack=context.packs.find(pack=>pack.id===linkedId&&!pack.migratedToLdm);
  const presentation=linked?recipeCost(context,linked):oldPack?packCost(context,oldPack,mode):null;
- const packPerUnit=(linked||oldPack)?(price?.packPricing?.cost??(linked&&presentation?.complete&&linked.yieldQuantity>0?presentation.total/linked.yieldQuantity:oldPack?presentation?.total:null)):null;
- const hasNoPack=linkedId===null||mode==='base';
+ const overrideCost=linked?.packPresentation?null:price?.packPricing?.cost;
+ const packPerUnit=(linked||oldPack)?(overrideCost??(linked&&presentation?.complete&&linked.yieldQuantity>0?presentation.total/linked.yieldQuantity:oldPack?presentation?.total:null)):null;
+ const hasNoPack=linkedId===null||mode==='base'||Boolean(recipe.packPresentation);
  const basePerUnit=cost.complete&&recipe.yieldQuantity>0?cost.total/recipe.yieldQuantity:null;
- // An explicit package cost covers materials already included in that package.
+ // A presentation pack supplies its own disposable components.
  const packRows=linked?.ingredients||oldPack?.items||[];
- const repeated=price?.packPricing?.cost!=null&&recipe.yieldQuantity>0?cost.rows.reduce((total,row)=>{
-  const packRow=row.materialId&&packRows.find(item=>item.materialId===row.materialId&&item.unit===row.unit);
-  return total+(packRow?Math.min(row.quantity/recipe.yieldQuantity,packRow.quantity/(linked?.yieldQuantity||1))*(row.price||0):0);
+ const remaining=new Map(packRows.filter(row=>row.materialId).map(row=>[JSON.stringify([row.materialId,row.unit]),row.quantity/(linked?.yieldQuantity||1)]));
+ const repeated=(overrideCost!=null||linked?.packPresentation)&&recipe.yieldQuantity>0?cost.rows.reduce((total,row)=>{
+  const key=JSON.stringify([row.materialId,row.unit]);
+  const covered=Math.min(row.quantity/recipe.yieldQuantity,remaining.get(key)||0);
+  if(covered)remaining.set(key,remaining.get(key)-covered);
+  return total+covered*(row.price||0);
  },0):0;
  const perUnit=basePerUnit==null?null:hasNoPack?basePerUnit:packPerUnit==null?null:basePerUnit-repeated*(1+(recipe.costErrorPercent||0)/100)+packPerUnit;
  const total=perUnit==null?null:perUnit*recipe.yieldQuantity;
@@ -55,9 +59,10 @@ export function salesSummary(state,recipe,mode,market=recipe.market){
  const includesTax=price?price.priceIncludesTax:recipe.priceIncludesTax;
  const taxRate=price?price.taxRate:recipe.taxRate;
  const net=!price||pvp==null||typeof includesTax!=='boolean'?null:includesTax?(Number.isFinite(taxRate)?pvp/(1+taxRate/100):null):pvp;
- const missingPack=price?.packPricing?.cost!=null?[]:(presentation?.rows||presentation?.items||[]).filter(row=>row.cost==null);
+ const missingPack=overrideCost!=null?[]:(presentation?.rows||presentation?.items||[]).filter(row=>row.cost==null);
  const missing=[...cost.rows.filter(row=>row.cost==null),...missingPack].map(row=>row.name);
- return {total,perUnit,basePerUnit,pvp,legacyPrice:!price&&legacy!=null,net,profit:perUnit!=null&&net!=null?net-perUnit:null,margin:perUnit!=null&&net>0?(net-perUnit)/net*100:null,missing:[...new Set(missing)]};
+ const packPvp=(linked?.packPresentation?linked.marketPrices?.[marketPriceKey(market)]?.modes?.servir?.pvp:price?.packPricing?.pvp)??null;
+ return {total,perUnit,basePerUnit,packPerUnit,packPvp,linkedPackPricing:Boolean(linked?.packPresentation),pvp,legacyPrice:!price&&legacy!=null,net,profit:perUnit!=null&&net!=null?net-perUnit:null,margin:perUnit!=null&&net>0?(net-perUnit)/net*100:null,missing:[...new Set(missing)]};
 }
 function validateGraph(state,r,path=[]){ok(!path.includes(r.id),'Dependencia circular entre listas de materiales.');for(const row of r.ingredients){if(row.baseId){const base=state.recipes.find(b=>b.id===row.baseId);ok(base?.yieldQuantity>0&&base.yieldUnit===row.unit,'Revisa el rendimiento y unidad de la lista relacionada.');validateGraph(state,base,[...path,r.id]);}if(row.packId)ok(state.packs.some(p=>p.id===row.packId)&&row.unit==='unidad','Revisa la lista relacionada y su unidad (unidad).');}}
 function primaryPresentations(recipe){

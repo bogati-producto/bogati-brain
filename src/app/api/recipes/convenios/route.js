@@ -3,9 +3,10 @@ import {recipeSession,sameOrigin} from '../../../../lib/recipe-auth.mjs';
 import {convenioIdentity,conveniosEnabled,currentPdvDirectory} from '../../../../lib/convenio-directory.mjs';
 import {RecipeError,recipeBody,recipeFailure} from '../../../../lib/recipe-errors.mjs';
 import {openConvenioStore} from '../../../../lib/convenio-store.mjs';
-import {activeStaffOffers,expiredStaffOffers,pdvOffers,staffOffers} from '../../../../lib/convenio-workflow.mjs';
+import {activeStaffOffers,expiredStaffOffers,offerRegister,pdvOffers,staffOffers} from '../../../../lib/convenio-workflow.mjs';
 import {PHOTO_MAX_BYTES} from '../../../../lib/recipe-photo.mjs';
 import {artworkId,isArtworkId,isInlineArtwork,linkArtwork} from '../../../../lib/convenio-artwork.mjs';
+import {convenioProducts} from '../../../../lib/convenio-product-provider.mjs';
 
 export const runtime='nodejs';
 const headers={'Cache-Control':'no-store'};
@@ -15,7 +16,8 @@ function staffView(records,actor,directory,now){
   permission:actor.convenios,directory,checkedAt:now.toISOString(),
   records:staffOffers(records,actor).map(offer=>({...offer,current:{...offer.current,details:linkArtwork(offer.current.details,offer.id)}})),
   active:activeStaffOffers(records,directory,now).map(linkOffer),
-  ...(actor.convenios==='coordinator'?{expired:expiredStaffOffers(records,directory,now).map(linkOffer)}:{}),
+  expired:expiredStaffOffers(records,directory,now).map(linkOffer),
+  register:offerRegister(records),
  };
 }
 
@@ -27,10 +29,12 @@ async function artworkResponse(request,query,store,actor,directory,now){
  const record=await store.readOffer(id);
  if(!record)throw notFound();
  const records=[record];
- const available=actor.convenios==='pdv'?pdvOffers(records,actor.pdvId,now):[
+ const available=actor.convenios==='pdv'?[
+  ...pdvOffers(records,actor.pdvId,now),...expiredStaffOffers(records,directory,now,actor.pdvId),
+ ]:[
   ...staffOffers(records,actor).map(offer=>offer.current),
   ...activeStaffOffers(records,directory,now),
-  ...(actor.convenios==='coordinator'?expiredStaffOffers(records,directory,now):[]),
+  ...expiredStaffOffers(records,directory,now),
  ];
  const image=available.map(offer=>offer.details.artwork).find(value=>value&&artworkId(value)===key);
  if(!image)throw notFound();
@@ -53,6 +57,12 @@ async function handle(request){
   if(!session)throw new RecipeError('Ingresa para consultar Convenios.',401);
   const actor={...session,...convenioIdentity(session)};
   if(actor.convenios==='none')throw new RecipeError('Tu cuenta no tiene acceso a Convenios.',403);
+  const query=new URL(request.url).searchParams;
+  if(request.method==='GET'&&query.has('costing')){
+   if(actor.convenios==='pdv')throw new RecipeError('Tu cuenta solo puede consultar los beneficios de su PDV.',403);
+   operation='convenios-costing';
+   return Response.json({products:await convenioProducts()},{headers});
+  }
   const directory=await currentPdvDirectory();
   const pdv=actor.convenios==='pdv'?directory.find(place=>place.id===actor.pdvId):null;
   if(actor.convenios==='pdv'&&!pdv)throw new RecipeError('Tu cuenta requiere un PDV válido.',403);
@@ -60,12 +70,16 @@ async function handle(request){
    if(actor.convenios==='pdv'||!sameOrigin(request))throw new RecipeError('Tu cuenta solo puede consultar Convenios.',403);
    operation='convenios-save';
    const body=await recipeBody(request,600000+4*Math.ceil(PHOTO_MAX_BYTES/3)+128);
+   delete body.serverPricing;
+   const submitting=body.action==='submit'||body.action==='create'&&body.submitNow===true;
+   if(submitting&&Array.isArray(body.details?.benefits)&&body.details.benefits.some(benefit=>benefit?.scenario?.items?.length)){
+    body.serverPricing=await convenioProducts();
+   }
    store=openConvenioStore();
    const id=await store.change(body,actor,directory);
    return Response.json({id,...staffView(await store.read(),actor,directory,new Date())},{headers});
   }
   store=openConvenioStore();
-  const query=new URL(request.url).searchParams;
   if(query.has('artwork')){
    operation='convenios-artwork';
    return await artworkResponse(request,query,store,actor,directory,new Date());
@@ -73,7 +87,10 @@ async function handle(request){
   const records=await store.read();
   const now=new Date();
   if(pdv){
-   return Response.json({permission:'pdv',pdv,checkedAt:now.toISOString(),records:pdvOffers(records,pdv.id,now).map(linkOffer)},{headers});
+   return Response.json({permission:'pdv',pdv,checkedAt:now.toISOString(),
+    records:pdvOffers(records,pdv.id,now).map(linkOffer),
+    expired:expiredStaffOffers(records,directory,now,pdv.id).map(linkOffer),
+   },{headers});
   }
   return Response.json(staffView(records,actor,directory,now),{headers});
  }catch(error){return recipeFailure(error,operation);}

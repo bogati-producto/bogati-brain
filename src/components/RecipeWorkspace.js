@@ -25,7 +25,7 @@ function statusFor(state,r){if(state.hubVersion&&!state.marketProjected)state=pr
 function catalogInfo(state,row,costs){
  const item=row.item,isPack=row.kind==='pack',isBase=item.type==='base';
  const rowCost=isPack?packCost(state,item,'all'):costs[item.id];
- const mode=isBase?'base':'servir',market=item.market||{country:'EC'};
+ const mode=isBase&&!item.packPresentation?'base':'servir',market=item.market||{country:'EC'};
  const current=isPack?null:salesSummary(state,item,mode,market);
  const metrics=recipeSaleMetrics(item,current,market,mode);
  const costValue=isPack?rowCost.total:metrics.cost??(isBase?item.official?.total??null:null);

@@ -3,6 +3,8 @@ export class RecipeError extends Error {
  constructor(message,status=400,code=null){super(message);this.name='RecipeError';this.status=status;this.code=code;}
 }
 
+export const convenioCodeConflict=()=>new RecipeError('Ese código ya está asignado a una Gift Card o un Pick & Gift. Usa un código diferente.',409,'convenios_code_conflict');
+
 export function recipeFailure(error,operation,upstreamRequestId){
  const requestId=crypto.randomUUID();
  const expected=error instanceof RecipeError;

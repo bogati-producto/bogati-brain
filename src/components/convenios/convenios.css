@@ -13,6 +13,21 @@
 .cv-toolbar:has(+.cv-view-help){margin-bottom:8px}
 .cv-workspace .cv-view-help{margin-bottom:16px;color:var(--cv-soft);font-size:13px;line-height:1.45}
 .cv-expired-filters{display:grid;grid-template-columns:minmax(0,2fr) minmax(0,1fr);gap:10px;max-width:680px;margin-bottom:18px}
+.cv-register-filters{display:grid;grid-template-columns:1fr 2fr 1fr 1.4fr;gap:12px}
+.cv-register-filters label,.cv-register-filters select{min-width:0}
+.cv-register-totals{display:grid;grid-template-columns:repeat(4,1fr);gap:12px;margin:16px 0 8px}
+.cv-register-totals>div{background:#fff;border:1px solid #e9e3dc;border-radius:10px;padding:12px 15px}
+.cv-register-totals dt,.cv-register-table small{color:#6a6158;font-size:13px}
+.cv-register-totals dd{margin:4px 0 0;font-size:24px;font-weight:650;font-variant-numeric:tabular-nums}
+.cv-register-table{overflow-x:auto;margin-top:16px}
+.cv-register-table table{width:100%;border-collapse:collapse;background:#fff;text-align:left}
+.cv-register-table :is(th,td){padding:11px 14px;border-bottom:1px solid #e9e3dc;vertical-align:top}
+.cv-register-table th{font-size:13px;color:#655c54}
+.cv-register-table small{display:block;margin-top:3px}
+.cv-register-table .cv-text-button{padding:0;text-align:left}
+.cv-register-table ul{margin:6px 0;padding-left:18px}
+.cv-register-table>.cv-button{margin-top:12px}
+@media(max-width:800px){.cv-register-filters,.cv-register-totals{grid-template-columns:repeat(2,minmax(0,1fr))}}
 .cv-filters{display:flex;align-items:stretch;gap:8px;flex:1 1 340px;justify-content:flex-end;min-width:0}
 .cv-filters select{width:auto;max-width:165px;flex-shrink:0}
 .cv-search{display:flex!important;flex-direction:row!important;align-items:center;gap:10px;background:white;border:1px solid var(--cv-border);border-radius:9px;padding:0 12px;min-width:0}
@@ -35,6 +50,9 @@
 .cv-icon-button{padding:7px;min-width:36px}
 .cv-button.cv-primary{background:#a94e24;color:#fff;border-color:#a94e24}
 .cv-button.cv-primary:hover{background:#8e3f1b;border-color:#8e3f1b}
+.cv-button.cv-danger-outline{color:#932f2b}
+.cv-button.cv-danger{background:#932f2b;border-color:#932f2b;color:#fff}
+.cv-button.cv-danger:hover{background:#762521;border-color:#762521}
 .cv-workspace button:disabled{opacity:.55;cursor:not-allowed}
 .cv-status{display:inline-flex;align-items:center;width:fit-content;border-radius:999px;padding:5px 9px;font-size:11px;line-height:1.25;font-weight:650;color:#65554a;background:#f2eeea}
 .cv-status-active,.cv-status-confirmed{color:#245b43;background:#e7f2ea}
@@ -184,3 +202,35 @@ button.cv-active-agreement:hover{filter:brightness(1.08)}
 .cv-panel .cv-locations+label{margin-top:13px}
 @media(max-width:700px){.cv-workspace{padding:17px 14px}.cv-header{margin-bottom:18px}.cv-filters{flex-basis:100%}.cv-filters .cv-search{max-width:none}.cv-filters select{max-width:138px}.cv-promotion-grid{grid-template-columns:repeat(auto-fill,minmax(min(126px,100%),1fr))}.cv-dates{grid-template-columns:repeat(2,minmax(0,1fr))}.cv-location-filters .cv-search{grid-column:1/-1}.cv-location-filters{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media(max-width:420px){.cv-grid:not(.cv-dates),.cv-facts,.cv-expired-filters{grid-template-columns:1fr}.cv-header h1{font-size:27px}.cv-actions .cv-button{max-width:100%}.cv-header .cv-primary{width:100%}}
+.cv-wizard-steps{list-style:none;margin:0 0 20px;padding:0;display:flex;flex-wrap:wrap;gap:6px}
+.cv-wizard-steps button{display:flex;align-items:center;gap:8px;padding:7px 11px;border:1px solid transparent;border-radius:8px;color:#6d5c51;background:transparent;text-align:left}
+.cv-wizard-steps button span{width:24px;height:24px;display:grid;place-items:center;border-radius:50%;background:#f3ece6;font-size:13px;font-weight:650}
+.cv-wizard-steps button[aria-current=step]{color:var(--cv-orange);background:#fff5ec;border-color:#f3d9c3;font-weight:650}
+.cv-wizard-steps button:disabled{opacity:.7}
+.cv-wizard-layout{display:grid;grid-template-columns:minmax(0,2.1fr) minmax(235px,1fr);align-items:start;gap:22px}
+.cv-wizard-main{min-width:0}
+.cv-wizard-heading{margin:0 0 12px;font-size:22px}
+.cv-wizard-preview{position:sticky;top:12px;border:1px solid #eadfd6;background:#fffcfa;border-radius:12px;padding:16px;font-size:14px}
+.cv-wizard-preview>strong{color:#766458;font-size:13px}
+.cv-wizard-preview section{border-top:1px solid #efe5dd;margin-top:12px;padding-top:12px}
+.cv-wizard-preview h3{margin:0 0 8px;font-size:17px}
+.cv-wizard-preview p{margin:8px 0 0;overflow-wrap:anywhere}
+.cv-methods{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:9px}
+.cv-method{display:grid;align-content:start;justify-items:start;gap:6px;background:#fff;border:1px solid #e9e0da;border-radius:10px;padding:12px;text-align:left}
+.cv-method small,.cv-simulator-item small{display:block;color:#70635a;font-size:12px}
+.cv-method[aria-pressed=true],.cv-choice button[aria-pressed=true]{border-color:#e6a979;background:#fff5ec;color:#8c420f}
+.cv-choice,.cv-simulator-options{display:flex;flex-wrap:wrap;gap:8px;margin:10px 0}
+.cv-direct-discount{margin-top:16px;padding-top:14px;border-top:1px solid #efe5dd}
+.cv-direct-discount h4{margin:0}
+.cv-percent-field{max-width:225px;margin:12px 0}
+.cv-simulator{display:grid;gap:10px;margin-top:14px}
+.cv-simulator h4,.cv-simulator p{margin:0}
+.cv-simulator-item{display:grid;align-items:end;grid-template-columns:1fr 78px auto;gap:10px;padding:7px 0}
+.cv-cost-comparison{margin:10px 0;overflow:auto}
+.cv-cost-comparison table{border-collapse:collapse;width:100%;background:#fff;font-size:13px;text-align:left}
+.cv-cost-comparison :is(th,td){padding:7px 9px;border-bottom:1px solid #eee5dd}
+.cv-cost-comparison :is(th,td):last-child{background:#fff5ec}
+.cv-cost-comparison td{white-space:nowrap;font-variant-numeric:tabular-nums}
+.cv-workspace .cv-beneficiary-row{grid-template-columns:minmax(0,2fr) minmax(95px,1fr) minmax(80px,1fr) auto}
+@media(max-width:900px){.cv-wizard-layout{grid-template-columns:1fr}.cv-wizard-preview{position:static}}
+@media(max-width:500px){.cv-methods{grid-template-columns:1fr}.cv-workspace .cv-beneficiary-row{grid-template-columns:1fr auto}.cv-workspace .cv-beneficiary-row label{grid-column:1}}
