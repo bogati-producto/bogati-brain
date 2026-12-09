@@ -60,7 +60,11 @@ export function applyRecipeSection(state,action,actor,now,validateMedia){
    check(state.recipes.some(r=>r.id===id&&r.id!==recipe.id&&r.yieldQuantity>0)||state.packs.some(p=>p.id===id),'Lista de presentación inválida.');
    packIds[mode]=id;
   }
-  changes={presentation:data.presentation,packIds};
+  const availableSaleModes=data.availableSaleModes;
+  check(availableSaleModes===undefined||Array.isArray(availableSaleModes)&&availableSaleModes.length>0&&
+   availableSaleModes.length<=modes.length&&new Set(availableSaleModes).size===availableSaleModes.length&&
+   availableSaleModes.every(mode=>modes.includes(mode)),'Selecciona las presentaciones disponibles.');
+  changes={presentation:data.presentation,packIds,...(availableSaleModes===undefined?{}:{availableSaleModes})};
   break;
  }
  case 'yield':

@@ -62,7 +62,23 @@ export function salesSummary(state,recipe,mode,market=recipe.market){
  const missingPack=overrideCost!=null?[]:(presentation?.rows||presentation?.items||[]).filter(row=>row.cost==null);
  const missing=[...cost.rows.filter(row=>row.cost==null),...missingPack].map(row=>row.name);
  const packPvp=(linked?.packPresentation?linked.marketPrices?.[marketPriceKey(market)]?.modes?.servir?.pvp:price?.packPricing?.pvp)??null;
- return {total,perUnit,basePerUnit,packPerUnit,packPvp,linkedPackPricing:Boolean(linked?.packPresentation),pvp,legacyPrice:!price&&legacy!=null,net,profit:perUnit!=null&&net!=null?net-perUnit:null,margin:perUnit!=null&&net>0?(net-perUnit)/net*100:null,missing:[...new Set(missing)]};
+ return {total,perUnit,basePerUnit,packPerUnit,packPvp,packId:linkedId,linkedPackPricing:Boolean(linked?.packPresentation),pvp,legacyPrice:!price&&legacy!=null,net,profit:perUnit!=null&&net!=null?net-perUnit:null,margin:perUnit!=null&&net>0?(net-perUnit)/net*100:null,missing:[...new Set(missing)]};
+}
+export function checkoutSaleSummary(state,recipe,mode,market=recipe.market,summary=salesSummary(state,recipe,mode,market)){
+ if(mode==='base'||mode==='servir'&&recipe.type==='base')return summary;
+ const base=mode!=='servir'&&summary.pvp==null?salesSummary(state,recipe,'servir',market):summary;
+ const source=base===summary?mode:'servir';
+ const entry=recipe.marketPrices?.[marketPriceKey(market)]?.modes?.[source];
+ const included=entry?.priceIncludesTax??recipe.priceIncludesTax;
+ const ecuador=(market?.country??'EC')==='EC';
+ const packDue=mode!=='servir'&&summary.packId!==null;
+ const packPvp=summary.packId===undefined?null:summary.packPvp;
+ const round=value=>Math.round(value*100)/100;
+ const finalBase=base.pvp==null?null:ecuador&&included===false?round(base.pvp*1.15):base.pvp;
+ const pvp=finalBase==null||packDue&&packPvp==null?null:round(finalBase+(packDue?packPvp:0));
+ const net=pvp==null||base.net==null?null:ecuador?pvp/1.15:packDue?null:base.net;
+ return {...summary,pvp,net,profit:net!=null&&summary.perUnit!=null?net-summary.perUnit:null,
+  margin:net>0&&summary.perUnit!=null?(net-summary.perUnit)/net*100:null,legacyPrice:base.legacyPrice};
 }
 function validateGraph(state,r,path=[]){ok(!path.includes(r.id),'Dependencia circular entre listas de materiales.');for(const row of r.ingredients){if(row.baseId){const base=state.recipes.find(b=>b.id===row.baseId);ok(base?.yieldQuantity>0&&base.yieldUnit===row.unit,'Revisa el rendimiento y unidad de la lista relacionada.');validateGraph(state,base,[...path,r.id]);}if(row.packId)ok(state.packs.some(p=>p.id===row.packId)&&row.unit==='unidad','Revisa la lista relacionada y su unidad (unidad).');}}
 function primaryPresentations(recipe){
@@ -70,7 +86,7 @@ function primaryPresentations(recipe){
  return [...new Set([
   ...Object.keys(recipe.packIds||{}),
   ...Object.keys(modes).filter(mode=>Object.hasOwn(modes[mode],'packId')),
- ])];
+ ])].filter(mode=>!recipe.availableSaleModes||recipe.availableSaleModes.includes(mode));
 }
 function ready(state,r,publish=false){
  ok(r.ingredients.length&&str(r.preparation,20000)&&r.yieldQuantity>0,'Completa ingredientes, rendimiento y preparación antes de enviar.','recipe_incomplete');
@@ -79,11 +95,16 @@ function ready(state,r,publish=false){
  if(r.type!=='base')ok(modes.length>0,'Define el envase, o selecciona Sin envase, en una presentación.','presentation_missing');
  if(!publish)return;
  ok(recipeCost(state,r).complete,'Completa precios, vínculos y merma antes de aprobar.','recipe_cost_incomplete');
+ let confirmedPrice=false;
  for(const mode of modes){
   const sale=salesSummary(state,r,mode);
   ok(sale.total!=null,'Completa el costo de la lista asignada a la presentación.','presentation_cost_incomplete');
-  ok(sale.net!=null&&!sale.legacyPrice,'Confirma un PVP independiente para cada presentación antes de aprobar.','presentation_price_missing');
+  if(sale.pvp!=null){
+   ok(sale.net!=null&&!sale.legacyPrice,'Confirma los datos del PVP registrado antes de publicar.','presentation_price_missing');
+   confirmedPrice=true;
+  }
  }
+ if(r.type==='venta')ok(confirmedPrice,'Confirma el PVP de al menos una presentación antes de publicar.','presentation_price_missing');
  for(const row of r.ingredients)if(row.baseId){
   const base=state.recipes.find(recipe=>recipe.id===row.baseId);
   ok(base?.legacyPack||(base?.published&&base.workflow?.status==='published'),'Aprueba primero las listas de materiales relacionadas y sus cambios pendientes.','dependency_not_approved');
@@ -120,7 +141,7 @@ export function applyWorkflow(original,a,actor,now){const s=structuredClone(migr
   ok(r.workflow.status==='in_review','Envía la receta a revisión antes de aprobar.','recipe_not_in_review');
   ready(s,r,true);
   const cost=recipeCost(s,r);
-  const presentations=Object.fromEntries(primaryPresentations(r).map(mode=>[mode,salesSummary(s,r,mode)]));
+  const presentations=Object.fromEntries(primaryPresentations(r).map(mode=>[mode,checkoutSaleSummary(s,r,mode)]));
   r.ingredients.forEach((row,i)=>{row.approvedPrice=cost.rows[i].price;if(row.packId)row.approvedPackRevision=s.packs.find(p=>p.id===row.packId)?.revision;});
   r.approved={currency:r.market?.country==='ES'?'EUR':'USD',total:cost.total,food:cost.food,waste:cost.waste,error:cost.error,packaging:cost.packaging,at:now,actor,rows:cost.rows.map(row=>({id:row.id,quantity:row.quantity,price:row.price})),presentations};
   r.workflow={...r.workflow,status:'published',reviewedAt:now,reviewedBy:actor};
@@ -133,7 +154,7 @@ export function applyWorkflow(original,a,actor,now){const s=structuredClone(migr
 }
 // Only published snapshots leave the server for the PDV role. Nested bases and packs
 // receive snapshot-specific ids, so later edits cannot change an approved procedure.
-export function viewerCatalog(state){
+export function viewerCatalog(state,previewRecipe){
  const recipes=[],packs=[],visited=new Set();
  const location=({country,region,city})=>({country,region,city});
  const row=({id,name,quantity,unit})=>({id,name,quantity,unit});
@@ -164,13 +185,22 @@ export function viewerCatalog(state){
     return [mode,{pvp:value.pvp,...(ref!==undefined?{packId:ref}:{})}];
    })),
   }]));
+  if(bundle.sales&&recipe.type==='venta'){
+   const key=marketPriceKey(recipe.market);
+   const entry=marketPrices[key]??{...location(recipe.market||{country:'EC'}),modes:{}};
+   for(const [mode,sale] of Object.entries(bundle.sales)){
+    if(Object.hasOwn(sale,'packId')&&sale.pvp!=null)entry.modes[mode]={...entry.modes[mode],pvp:sale.pvp};
+   }
+   marketPrices[key]=entry;
+  }
   const {name,number,category,categoryId,type,preparation,presentation,yieldQuantity,yieldUnit,yieldLabel,pvp}=recipe;
-  recipes.push({id,name,number,category,categoryId,type,preparation,presentation,yieldQuantity,yieldUnit,yieldLabel,pvp,
+  recipes.push({id,name,number,category,categoryId,type,preparation,presentation,yieldQuantity,yieldUnit,yieldLabel,pvp,availableSaleModes:recipe.availableSaleModes,packPresentation:recipe.packPresentation,
    market:recipe.market?location(recipe.market):undefined,marketPrices,ingredients,packIds,active:root,
    media:(recipe.media||[]).map(({type,url})=>({type,url})),workflow:{status:'published'},publishedAt:bundle.at,catalogHidden:!root,
   });
  }
- for(const recipe of state.recipes)if(recipe.published&&recipe.active===true)visit(recipe.published,recipe.id,true);
+ if(previewRecipe)visit(snapshot(state,previewRecipe),previewRecipe.id,true);
+ else for(const recipe of state.recipes)if(!recipe.archived&&recipe.published&&recipe.active===true)visit(recipe.published,recipe.id,true);
  const categories=(state.categories||[]).filter(category=>recipes.some(r=>r.categoryId===category.id)).map(({id,name,icon,archived})=>({id,name,icon,archived}));
  const commercialLocations=(state.commercialLocations||[]).map(({country,region,city,label})=>({country,region,city,label}));
  return {revision:state.revision,recipes,packs,categories,commercialLocations,materials:[],history:[]};

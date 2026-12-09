@@ -38,7 +38,12 @@ test('Convenios recomputes the presentation cost when master ingredient costs ch
  assert.ok(Math.abs(delivery(product).cost-.3)<1e-9);
  product.materials.find(item=>item.id==='milk').price=.02;
  assert.ok(Math.abs(delivery(product).cost-.4)<1e-9);
- assert.equal(delivery(product).pvp,2.3);
+ assert.equal(delivery(product).pvp,null);
+ const pricedPack=price(product,id,{pvp:2,packPricing:{code:'PACK',cost:null,pvp:.4}});
+ assert.equal(delivery(pricedPack).pvp,2.7);
+ const fallback=price(pricedPack,id,{mode:'servir',pvp:2.3,priceIncludesTax:true,taxRate:15,packId:null});
+ const together=price(fallback,id,{pvp:null,packPricing:{code:'PACK',cost:null,pvp:.4}});
+ assert.equal(delivery(together).pvp,2.7);
 });
 
 test('development moves through review, publication and explicit PDV activation',()=>{
@@ -103,7 +108,7 @@ test('invalid inputs are rejected atomically',()=>{
  assert.equal(state.revision,1);
 });
 
-test('review permits pending costs but publication requires cost and PVP for configured presentations',()=>{
+test('publication requires validated costs and one confirmed PVP while other presentations can remain pending',()=>{
  let state=create(seed());
  const id=addedId(state);
  state=act(state,{type:'submitRecipe',id});
@@ -115,6 +120,15 @@ test('review permits pending costs but publication requires cost and PVP for con
  const missingPackPrice=structuredClone(state);
  missingPackPrice.materials.find(material=>material.id==='cup').price=null;
  assert.throws(()=>act(missingPackPrice,{type:'publishRecipe',id}),{code:'presentation_cost_incomplete'});
+
+ let mixed=price(state,id,{mode:'servir',pvp:1.25,packId:null,priceIncludesTax:true,taxRate:15});
+ mixed=price(mixed,id,{mode:'pickup',pvp:null,packId:'p'});
+ mixed=price(mixed,id,{pvp:null,packPricing:{code:'P',cost:null,pvp:.4}});
+ mixed=activate(publish(mixed,id),id);
+ const publicPrice=find(viewerCatalog(mixed),id).marketPrices['EC::'].modes;
+ assert.equal(publicPrice.servir.pvp,1.25);
+ assert.equal(publicPrice.pickup.pvp,null);
+ assert.equal(publicPrice.delivery.pvp,1.65);
 
  const unconfigured=create(seed(),{...draft(),packIds:{}});
  assert.throws(()=>act(unconfigured,{type:'submitRecipe',id:addedId(unconfigured)}),{code:'presentation_missing'});

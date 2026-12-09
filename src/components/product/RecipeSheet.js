@@ -5,6 +5,8 @@ import Markdown from 'react-markdown';
 import RecipePhotoField from './RecipePhotoField';
 import {keyOf} from '../../lib/recipe-catalog.mjs';
 import {historicalSale,marketPriceKey,recipeSaleMetrics,salesSummary} from '../../lib/recipe-workflow.mjs';
+import {breakdownRows,presentationPack} from '../../lib/recipe-breakdown.mjs';
+import {projectMarket} from '../../lib/material-hub.mjs';
 
 const modes=[['servir','Para servir'],['pickup','Pickup'],['delivery','Para llevar']];
 const units=['unidad','porción','g','kg','ml','L'];
@@ -115,7 +117,8 @@ function CommercialFields({state,recipe,market,mode,editable,save,busy,lists}){
    <div><dt>PVP del pack con IVA</dt><dd>{money(summary.packPvp)}</dd></div>
   </dl>}
   {summary.legacyPrice&&<p className="rc-muted">Confirma el PVP y sus impuestos para calcular el margen vigente.</p>}
-  {saved?.pvp!=null&&summary.net==null&&<p className="rc-muted">Impuestos del PVP por confirmar.</p>}
+  {saved?.pvp!=null&&summary.net==null&&<p className="rc-muted">Indica si el PVP incluye IVA para calcular el margen.</p>}
+  {recipe.type==='venta'&&summary.pvp==null&&<p className="rc-muted">{recipe.availableSaleModes&&!recipe.availableSaleModes.includes(mode)?'Esta presentación no se ofrece.':'Falta el PVP de esta presentación para calcular su margen habitual.'}</p>}
   {summary.basePerUnit!=null&&summary.perUnit==null&&summary.missing.length===0&&<p className="rc-muted">Confirma el empaque de esta presentación para calcular el costo por venta.</p>}
   {summary.missing.length>0&&<p className="rc-muted">Revisa precio o vínculo en Materia Prima: {summary.missing.join(', ')}.</p>}
   {editable&&<form onSubmit={submit}><fieldset disabled={busy}>
@@ -163,26 +166,47 @@ function LocationFields(){
  </div>;
 }
 
+function MaterialBreakdown({rows,openRecipe,showCosts=false}){
+ return <ul className="recipe-breakdown">{rows.map((row,index)=><li key={row.id??index}>
+  {row.children.length?<details><summary><span>{row.nestedName||row.name}</span><b>{row.quantity} {row.unit}</b></summary>
+   <small className="rc-muted">Cantidades de la receta vinculada</small>
+   <MaterialBreakdown rows={row.children} showCosts={showCosts} openRecipe={openRecipe}/>
+   {row.baseId&&openRecipe&&<button type="button" className="rc-link" onClick={()=>openRecipe(row.baseId)}>Abrir {row.nestedName}</button>}
+  </details>:<div><span>{row.name}</span><b>{row.quantity} {row.unit}</b></div>}
+  {showCosts&&row.cost!=null&&<small className="rc-muted">Subtotal {row.cost.toLocaleString('es-EC',{maximumFractionDigits:4,minimumFractionDigits:2})}</small>}
+ </li>)}</ul>;
+}
+
 export default function RecipeSheet({state,recipe,editable,editor,save,busy,openRecipe,market,mode,onMarketChange}){
  const lists=[...state.recipes.filter(item=>item.id!==recipe.id&&!item.catalogHidden&&item.yieldQuantity>0).map(item=>({id:item.id,key:'list:'+item.id,name:item.name,unit:item.yieldUnit,field:'baseId'})),...state.packs.filter(item=>!item.migratedToLdm).map(item=>({id:item.id,key:'pack:'+item.id,name:item.name,unit:'unidad',field:'packId'}))];
  const options=[...state.materials.filter(item=>!item.archived).map(item=>({id:item.id,key:'material:'+item.id,name:item.name,unit:item.unit,field:'materialId'})),...lists];
  const common={recipe,save,busy};
  const selectedMarket=market||recipe.market||{country:'EC'};
  const primary=marketPriceKey(selectedMarket)===marketPriceKey(recipe.market);
+ const ingredientRows=breakdownRows(state,recipe);
+ const packContext=editor&&state.hubVersion?projectMarket(state,{...selectedMarket,localOnly:!primary}):state;
  return <div className="recipe-sheet">
   <div className="rc-quick-grid">
-   {editable?<EditGroup {...common} title="Ingredientes" section="ingredients" values={{ingredients:recipe.ingredients}}>{(draft,set)=><IngredientFields draft={draft} set={set} options={options}/>}</EditGroup>:<ReadGroup title="Ingredientes">{recipe.ingredients.length?recipe.ingredients.map(row=><div key={row.id} className="rc-ingredient-line"><span>{row.baseId?<button type="button" className="rc-link" onClick={()=>openRecipe(row.baseId)}>{row.name} ↗</button>:row.name}</span><strong>{row.quantity} {row.unit}</strong></div>):<p className="rc-muted">Ingredientes por incorporar.</p>}</ReadGroup>}
+   {editable?<EditGroup {...common} title="Ingredientes" section="ingredients" values={{ingredients:recipe.ingredients}}>{(draft,set)=><IngredientFields draft={draft} set={set} options={options}/>}</EditGroup>:<ReadGroup title="Ingredientes">{ingredientRows.length?<MaterialBreakdown rows={ingredientRows} openRecipe={openRecipe}/>:<p className="rc-muted">Ingredientes por incorporar.</p>}</ReadGroup>}
    {editable?<EditGroup {...common} title="Preparación" section="preparation" values={{preparation:recipe.preparation||''}}>{(draft,set)=>field('Pasos de preparación',<textarea rows={8} value={draft.preparation} maxLength={20000} onChange={event=>set('preparation',event.target.value)}/>)}</EditGroup>:<ReadGroup title="Preparación">{notes(preparationSteps(recipe.preparation),'Preparación por incorporar.')}</ReadGroup>}
   </div>
   {editable&&primary?<EditGroup {...common} title="Presentación" section="presentation" values={{presentation:recipe.presentation||'',packIds:recipe.packIds||{}}}>{(draft,set)=><>
    {field('Servicio y conservación',<textarea rows={3} maxLength={5000} value={draft.presentation} onChange={event=>set('presentation',event.target.value)}/>)}
    {recipe.type==='venta'&&<div className="recipe-presentation-grid">{modes.map(([id,label])=><PackField key={id} label={label} id={draft.packIds[id]} options={lists} allowNone onChange={value=>set('packIds',{...draft.packIds,[id]:value})}/>)}</div>}
-  </>}</EditGroup>:<ReadGroup title="Presentación">{primary?notes(recipe.presentation,'Instrucciones de servicio por incorporar.'):editable&&<a className="rc-link" href="#recipe-commercial">Configurar el empaque de esta ubicación</a>}{recipe.type==='venta'&&<div className="recipe-presentation-grid">{modes.map(([id,label])=>{
-   const local=recipe.marketPrices?.[marketPriceKey(selectedMarket)]?.modes?.[id];
-   const link=Object.hasOwn(local||{},'packId')?local.packId:primary?recipe.packIds?.[id]:undefined;
-   const list=state.recipes.find(item=>item.id===link)||state.packs.find(item=>item.id===link);
-   return <article key={id} className="recipe-presentation-card"><h3>{label}</h3>{list?<><strong>{list.name}</strong><ul>{(list.ingredients||list.items||[]).map((item,i)=><li key={item.id||i}>{item.quantity} {item.unit} · {item.name}</li>)}</ul></>:<p className="rc-muted">{link===null?'Sin empaque':'Empaque por definir'}</p>}</article>;
-  })}</div>}</ReadGroup>}
+  </>}</EditGroup>:primary&&recipe.presentation&&<ReadGroup title="Presentación">{notes(recipe.presentation,'')}</ReadGroup>}
+  {recipe.type==='venta'&&<ReadGroup title="Packs por presentación">
+   <div className="recipe-presentation-grid">{modes.map(([id,label])=>{
+    const {id:link,list,available}=presentationPack(state,recipe,selectedMarket,id);
+    const cost=editor&&available&&list?salesSummary(state,recipe,id,selectedMarket).packPerUnit:null;
+    return <article key={id} className="recipe-presentation-card">
+     <h3>{label}</h3>
+     {!available?<p>No se ofrece</p>:list?<><strong className="recipe-pack-name">{list.name}</strong>
+      <MaterialBreakdown rows={breakdownRows(packContext,list,{mode:id,costs:editor})} showCosts={editor} openRecipe={openRecipe}/>
+      {editor&&<small>Costo del pack {cost==null?'pendiente':new Intl.NumberFormat('es-EC',{style:'currency',currency:selectedMarket.country==='ES'?'EUR':'USD',maximumFractionDigits:4}).format(cost)}</small>}
+     </>:<p>{link===null?'Sin pack adicional':'Pack por definir'}</p>}
+    </article>;
+   })}</div>
+  </ReadGroup>}
   {editor&&<div className="rc-quick-grid">
    {editable?<EditGroup {...common} title="Rendimiento y costeo" section="yield" values={{yieldQuantity:recipe.yieldQuantity??null,yieldUnit:recipe.yieldUnit||'unidad',merma:recipe.merma??null,mermaMethod:recipe.mermaMethod??null,costErrorPercent:recipe.costErrorPercent??null}}>{(draft,set)=><div className="rc-form-pair">
     {field('Cantidad que rinde',<input type="number" min="0.000001" step="any" value={textValue(draft.yieldQuantity)} onChange={event=>set('yieldQuantity',numberOrNull(event.target.value))}/>)}

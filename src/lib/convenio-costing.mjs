@@ -1,4 +1,5 @@
 export const saleModes={servir:'Para servir',pickup:'Pickup',delivery:'Para llevar'};
+export const offersSaleMode=(product,mode)=>Boolean(product?.modes?.[mode]&&product.modes[mode].available!==false);
 export const discountKinds={price:'Precio especial',percent:'Porcentaje',amount:'Monto fijo'};
 export const campaignMoney=new Intl.NumberFormat('es-EC',{style:'currency',currency:'USD'});
 export const ecuadorVat=0.15;
@@ -16,11 +17,22 @@ export function campaignScenario(data){
 }
 
 export function campaignTotals(scenario,products,mode){
+ return calculateTotals(scenario,products,()=>scenario.presentation,mode);
+}
+
+export function simulationTotals(items,products,price){
+ return calculateTotals({items,kind:'price',value:nullable(price)},products,item=>item.presentation);
+}
+
+function calculateTotals(scenario,products,presentationFor,mode){
  if(!scenario?.items.length)return null;
  const byId=new Map(products.map(product=>[product.id,product]));
- const rows=scenario.items.map(({id,quantity})=>{
+ const rows=scenario.items.map(item=>{
+  const {id,quantity}=item;
   const product=byId.get(id);
-  const price=product?.modes[scenario.presentation];
+  const presentation=presentationFor(item);
+  const price=product?.modes?.[presentation];
+  if(price?.available===false)return {id,quantity,name:product.name,cost:null,pvp:null,issue:price.issue,available:false};
   return {id,quantity,name:product?.name??id,cost:price?.cost??null,pvp:price?.pvp??null,issue:price?.issue};
  });
  const sum=key=>rows.every(row=>row[key]!=null&&Number.isSafeInteger(row.quantity)&&row.quantity>0)?rows.reduce((total,row)=>total+row[key]*row.quantity,0):null;

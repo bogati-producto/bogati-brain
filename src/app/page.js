@@ -3,12 +3,13 @@ import {useState,useEffect,useCallback} from 'react';
 import {BookOpen,ChevronDown,PanelLeftClose,PanelLeftOpen,Boxes,FlaskConical,ChartNoAxesCombined,UtensilsCrossed,Package,FilePlus,Tags,History,ContactRound} from 'lucide-react';
 import Image from 'next/image';
 import AccessSettings,{AccountPassword} from '@/components/product/AccessSettings';
-import {KeyRound,Settings,ShieldCheck,LogOut,TicketPercent} from 'lucide-react';
+import {Calculator,KeyRound,Settings,ShieldCheck,LogOut,TicketPercent} from 'lucide-react';
 import ProductSection from '@/components/product/ProductSection';
 import HorecaSection from '@/components/horeca/HorecaSection';
 import '@/components/soft-theme.css';
 import LoginForm from '@/components/LoginForm';
 import ConveniosWorkspace from '@/components/convenios/ConveniosWorkspace';
+import PromotionSimulator from '@/components/convenios/PromotionSimulator';
 export default function Home(){
  const [section,setSection]=useState('recipes');
  const [session,setSession]=useState(null);
@@ -16,11 +17,14 @@ export default function Home(){
  const canEditHoreca=session?.horeca==='edit';
  const canUseHoreca=canEditHoreca||session?.horeca==='basic';
  const canUseConvenios=Boolean(session?.convenios&&session.convenios!=='none');
+ const canSimulate=canUseConvenios&&session.convenios!=='pdv';
+ const inConvenios=section==='convenios'||section==='convenios-simulator';
+ const [conveniosOpen,setConveniosOpen]=useState(false);
  const [settingsOpen,setSettingsOpen]=useState(false);
  const [horecaOpen,setHorecaOpen]=useState(false),[horecaView,setHorecaView]=useState('quote'),[horecaRequest,setHorecaRequest]=useState(null);
  async function logout(){
   try{await fetch('/api/recipes/session',{method:'DELETE'});}
-  finally{setSession(null);setSection('recipes');setSettingsOpen(false);setHorecaOpen(false);setHorecaRequest(null);}
+  finally{setSession(null);setSection('recipes');setSettingsOpen(false);setHorecaOpen(false);setHorecaRequest(null);setConveniosOpen(false);}
  }
  function updateAccountPermissions(users){
   setSession(current=>{
@@ -65,7 +69,23 @@ export default function Home(){
    <button type="button" disabled title="CRM · Próximamente" aria-label="CRM, próximamente"><ContactRound size={18}/><span className="nav-label">CRM <small>Próximamente</small></span></button>
   </div>}
  </div>}
- {canUseConvenios&&<button type="button" title="Convenios y promociones" aria-label="Convenios y promociones" className={section==='convenios'?'active':''} aria-current={section==='convenios'?'page':undefined} onClick={()=>{setSection('convenios');setProductOpen(false);setHorecaOpen(false);setSettingsOpen(false);}}><TicketPercent size={20}/><span className="nav-label">Convenios</span></button>}
+ {canUseConvenios&&<div className="product-navigation">
+  <button type="button" title="Convenios y promociones" aria-label="Convenios y promociones" className={inConvenios?'active':''}
+   aria-current={section==='convenios'?'page':undefined} aria-expanded={canSimulate?conveniosOpen:undefined}
+   aria-controls={canSimulate?'convenios-submenu':undefined} onClick={()=>{
+    setConveniosOpen(section==='convenios'?!conveniosOpen:true);
+    setSection('convenios');setProductOpen(false);setHorecaOpen(false);setSettingsOpen(false);
+   }}>
+   <TicketPercent size={20}/><span className="nav-label">Convenios</span>
+   {canSimulate&&<ChevronDown size={15} className={conveniosOpen?'submenu-chevron open':'submenu-chevron'}/>}
+  </button>
+  {canSimulate&&conveniosOpen&&<div id="convenios-submenu" className="product-submenu">
+   <button type="button" title="Simulador de promociones" aria-label="Simulador de promociones"
+    aria-current={section==='convenios-simulator'?'page':undefined} onClick={()=>{
+     setSection('convenios-simulator');setProductOpen(false);setHorecaOpen(false);setSettingsOpen(false);
+    }}><Calculator size={18}/><span className="nav-label">Simulador</span></button>
+  </div>}
+ </div>}
  {(role==='admin'||session?.canChangePassword||canEditHoreca)&&<div className="product-navigation">
   <button type="button" onClick={()=>{setSettingsOpen(value=>!value);setProductOpen(false);setHorecaOpen(false);}} title="Configuración" aria-label="Configuración" aria-expanded={settingsOpen} aria-controls="settings-submenu" className={section==='access'||section==='password'||(section==='horeca'&&horecaView==='config')?'active':''}><Settings size={20}/><span className="nav-label">Configuración</span><ChevronDown size={15} className={settingsOpen?'submenu-chevron open':'submenu-chevron'}/></button>
   {settingsOpen&&<div id="settings-submenu" className="product-submenu">
@@ -75,7 +95,7 @@ export default function Home(){
   </div>}
  </div>}
  <button onClick={logout} title="Cerrar sesión" aria-label="Cerrar sesión"><LogOut size={20}/><span className="nav-label">Cerrar sesión</span></button><span className="nav-foot">BOGATI</span></nav>
- <div className="app-panel">{section==='access'&&role==='admin'?<AccessSettings onLogout={logout} onUsersChange={updateAccountPermissions}/>:section==='password'&&session?.canChangePassword?<AccountPassword onLogout={logout}/>:section==='horeca'&&canUseHoreca?<HorecaSection view={horecaView} request={horecaRequest} onViewChange={setHorecaView}/>:section==='convenios'&&canUseConvenios?<ConveniosWorkspace permission={session.convenios} actor={session.actor}/>:<ProductSection section={role==='viewer'?'recipes':productView} setSection={setProductView}/>}</div>
+ <div className="app-panel">{section==='access'&&role==='admin'?<AccessSettings onLogout={logout} onUsersChange={updateAccountPermissions}/>:section==='password'&&session?.canChangePassword?<AccountPassword onLogout={logout}/>:section==='horeca'&&canUseHoreca?<HorecaSection view={horecaView} request={horecaRequest} onViewChange={setHorecaView}/>:section==='convenios-simulator'&&canSimulate?<PromotionSimulator/>:inConvenios&&canUseConvenios?<ConveniosWorkspace permission={session.convenios} actor={session.actor}/>:<ProductSection section={role==='viewer'?'recipes':productView} setSection={setProductView}/>}</div>
  </>}
  </div>;
 }

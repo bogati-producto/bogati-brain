@@ -15,15 +15,19 @@ export async function GET(req){
 }
 
 export async function POST(req){
+ let operation='session';
  try{
   if(!sameOrigin(req))throw new RecipeError('Origen no autorizado.',403);
-  const body=await recipeBody(req,2000),access=await currentAccess();
+  const body=await recipeBody(req,2000);
+  const unlock=body.requireEditor===true;
+  operation=unlock?'session-unlock':'session-login';
+  const access=await currentAccess();
   const current=body.requireEditor===true?recipeSession(req,access):null;
-  if(body.requireEditor===true&&current?.role!=='admin')throw new RecipeError('Se requiere acceso de edición.',403);
+  if(unlock&&current?.role!=='admin')throw new RecipeError('Se requiere acceso de edición.',403,'editor_session_required');
   const email=current?current.email||'':accountEmail(body.email);
-  if(email.length>254||!loginAllowed(email?'user:'+email:'shared'))throw new RecipeError('Espera un minuto antes de reintentar.',429);
+  if(email.length>254||!loginAllowed(email?'user:'+email:'shared'))throw new RecipeError('Espera un minuto antes de reintentar.',429,'session_attempt_limited');
   const verified=email?checkAccountPassword(email,body.password,access):checkRecipePassword(body.password,access);
-  if(!verified||(current&&verified.role!=='admin'))throw new RecipeError('Revisa el correo o la contraseña.',401);
+  if(!verified||(current&&verified.role!=='admin'))throw new RecipeError(unlock?'La contraseña de edición no coincide con la de tu sesión.':'Revisa el correo o la contraseña.',401,'invalid_credentials');
   const actor=verified.user?.email||current?.actor||(verified.role==='admin'&&typeof body.actor==='string'?body.actor.trim():'Consulta compartida');
   if(verified.role==='admin'&&!verified.user&&!current&&(typeof body.actor!=='string'||!actor||actor.length>100)){
    throw new RecipeError('Indica tu nombre como responsable.');
@@ -32,7 +36,7 @@ export async function POST(req){
   return Response.json({ok:true,...sessionData({...verified.user,role:verified.role,actor})},{
    headers:{...headers,'Set-Cookie':sessionCookie(token,28800,req)},
   });
- }catch(error){return recipeFailure(error,'session');}
+ }catch(error){return recipeFailure(error,operation);}
 }
 
 export async function DELETE(req){

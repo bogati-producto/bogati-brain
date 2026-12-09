@@ -5,8 +5,9 @@ import path from 'node:path';
 import test from 'node:test';
 import {GET as listUsers,POST as saveAccess} from '../app/api/recipes/access/route.js';
 import {GET as readSession,POST as signIn} from '../app/api/recipes/session/route.js';
-import {passwordRecord} from './recipe-auth.mjs';
+import {issueRecipeSession,passwordRecord} from './recipe-auth.mjs';
 import {viewerCatalog} from './recipe-workflow.mjs';
+import {GET as listDownloads,POST as downloadRecipes} from '../app/api/recipes/export/route.js';
 
 const origin='http://localhost:3000';
 const request=(route,{body,cookie}={})=>new Request(origin+route,{
@@ -30,7 +31,8 @@ test('individual accounts enforce roles, password permissions and independent se
   const create=await access(admin,{action:'createUser',email:' PDV@EXAMPLE.INVALID ',phone:'+593 99 123 4567',role:'viewer',password:'inicial-123',canChangePassword:false});
   assert.equal(create.status,200);
   const [user]=(await create.json()).users;
-  assert.deepEqual(Object.keys(user).sort(),['canChangePassword','email','horeca','id','phone','role']);
+  assert.deepEqual(Object.keys(user).sort(),['canChangePassword','canExportRecipes','email','horeca','id','phone','role']);
+  assert.equal(user.canExportRecipes,false);
   assert.equal(user.horeca,'none');
   assert.equal(user.email,'pdv@example.invalid');
   const duplicate=await access(admin,{action:'createUser',email:'pdv@example.invalid',phone:'0991234567',role:'viewer',password:'inicial-123',canChangePassword:false});
@@ -72,6 +74,36 @@ test('individual accounts enforce roles, password permissions and independent se
  }
 });
 
+test('only Producto grants recipe exports and sees the private download history',async()=>{
+ const folder=mkdtempSync(path.join(tmpdir(),'bogati-exports-'));
+ const previous=process.env.RECIPE_ACCESS_FILE;
+ process.env.RECIPE_ACCESS_FILE=path.join(folder,'access.json');
+ const owner={id:'owner',email:'producto@bogati.ec',role:'admin',credentialVersion:'one'};
+ const editor={id:'editor',email:'editor@example.invalid',role:'admin',credentialVersion:'two'};
+ const viewer={id:'viewer',email:'viewer@example.invalid',role:'viewer',credentialVersion:'three',phone:'0991234567'};
+ const secret='export-test-key';
+ const cookie=user=>'recipe_session='+issueRecipeSession({secret,user,role:user.role},user.email);
+ const endpoint='/api/recipes/export';
+ const update={action:'updateUser',id:viewer.id,role:'viewer',phone:viewer.phone,canChangePassword:false,canExportRecipes:true};
+ try{
+  writeFileSync(process.env.RECIPE_ACCESS_FILE,JSON.stringify({secret,users:[owner,editor,viewer],recipeExports:[{id:'download',scope:'all',count:63}]}));
+  assert.equal((await downloadRecipes(request(endpoint,{cookie:cookie(viewer),body:{scope:'all'}}))).status,403);
+  assert.equal((await access(cookie(editor),update)).status,403);
+  const granted=await access(cookie(owner),update);
+  assert.equal(granted.status,200);
+  assert.equal((await granted.json()).users.find(user=>user.id===viewer.id).canExportRecipes,true);
+  assert.equal((await listDownloads(request(endpoint,{cookie:cookie(viewer)}))).status,403);
+  assert.equal((await listDownloads(request(endpoint,{cookie:cookie(editor)}))).status,403);
+  const history=await listDownloads(request(endpoint,{cookie:cookie(owner)}));
+  assert.equal(history.status,200);
+  assert.equal((await history.json()).events[0].count,63);
+ }finally{
+  if(previous===undefined)delete process.env.RECIPE_ACCESS_FILE;
+  else process.env.RECIPE_ACCESS_FILE=previous;
+  rmSync(folder,{recursive:true,force:true});
+ }
+});
+
 test('viewer receives published operational data and retail prices without internal costs',()=>{
  const recipe={id:'copa',name:'Copa',active:true,categoryId:'copas',type:'venta',preparation:'Servir',ingredients:[{id:'line',name:'Helado',quantity:30,unit:'g',materialId:'helado',approvedPrice:.04}],packIds:{delivery:'pack'},market:{country:'EC'},marketPrices:{'EC::':{country:'EC',modes:{delivery:{pvp:3.50,packPricing:{cost:.5}}}}},official:{total:1,margin:55},costReferenceNote:'Interno'};
  const pack={id:'pack',name:'Pack',items:[{name:'Tapa',quantity:1,unit:'unidad',cost:.2}]};
@@ -85,4 +117,11 @@ test('viewer receives published operational data and retail prices without inter
  assert.equal(result.packs[0].items[0].quantity,1);
  assert.equal(result.materials.length,0);
  assert.doesNotMatch(JSON.stringify(result),/Borrador-privado|approvedPrice|packPricing|margin|Interno|suppliers|proveedor/);
+ const draft={...recipe,id:'draft',active:false,preparation:'Preparación por revisar'};
+ const state={revision:5,recipes:[draft],packs:[pack],categories:[],materials:[]};
+ assert.equal(viewerCatalog(state).recipes.length,0);
+ const preview=viewerCatalog(state,draft);
+ assert.equal(preview.recipes[0].preparation,'Preparación por revisar');
+ assert.equal(preview.packs[0].items[0].name,'Tapa');
+ assert.doesNotMatch(JSON.stringify(preview),/approvedPrice|packPricing|margin|Interno/);
 });

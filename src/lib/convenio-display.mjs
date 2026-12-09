@@ -1,6 +1,7 @@
 export const offerTypes=['Convenio','Promoción','Descuento','Gift Card','Pick & Gift'];
 export const offerGroups={Convenio:'agreement','Gift Card':'agreement','Pick & Gift':'agreement','Promoción':'promotion',Descuento:'discount'};
 export const billingModes={gift:'Gift Card',pick:'Pick & Gift',discount:'Descuento directo',consumption:'Orden de consumo'};
+export const benefitEmojis=[['🥉','Bronce'],['🥈','Plata'],['🥇','Oro'],['💎','Platino'],['🎁','Regalo'],['🍦','Helado'],['🧇','Waffle'],['☕','Café'],['🏷️','Descuento'],['🎟️','Cupón'],['⭐','Destacado']];
 export const redemptionScopes={global:'Global · Compartido entre todos los PDV participantes',pdv:'Por PDV · Cada local tiene su propio límite'};
 export function formatRedemptionLimit(benefit){
  const {redemptionLimit,redemptionScope}=benefit;
@@ -29,6 +30,7 @@ export function editableOffer(details){
 }
 export const offerStates={draft:'Borrador',review:'En revisión',returned:'Devuelta',approved:'Aprobada',sent:'Enviada a TI',confirmed:'Confirmada en caja'};
 export const offerEvents={create:'Borrador creado',save:'Borrador guardado',submit:'Enviada a revisión',return:'Devuelta con observaciones',approve:'Aprobada por Producto',sent:'Correo enviado a TI',confirm:'Activación de TI registrada',revise:'Nueva versión',setGiftCode:'Código de Gift Card guardado',archive:'Ficha archivada',restore:'Ficha restaurada',delete:'Borrador eliminado'};
+offerEvents.editCheckoutGuide='Guía de caja actualizada';
 
 export function unsubmittedOffer(record){
  const version=record.current??record.versions.at(-1);

@@ -1,6 +1,6 @@
 import {useEffect,useState} from 'react';
 import {Plus,RefreshCw,Search,Trash2} from 'lucide-react';
-import {campaignMoney,campaignTotals,discountKinds,saleModes} from '../../lib/convenio-costing.mjs';
+import {campaignMoney,campaignTotals,discountKinds,offersSaleMode,saleModes} from '../../lib/convenio-costing.mjs';
 import {searchable} from '../../lib/convenio-display.mjs';
 
 export function useCampaignProducts(enabled){
@@ -46,7 +46,7 @@ export function CostComparison({result,label='Precio habitual y promocional',bas
    <tbody>{(basketOnly?rows.slice(0,3):rows).map(([name,habitual,promo,format=money])=><tr key={name}><th scope="row">{name}</th><td>{format(habitual)}</td>{!basketOnly&&<td>{format(promo)}</td>}</tr>)}</tbody>
   </table>
   {result.rows.some(row=>row.cost==null||row.pvp==null)&&<p className="cv-muted cv-hint">{result.rows.filter(row=>row.cost==null||row.pvp==null)
-   .map(row=>row.name+' · '+[row.cost==null&&(row.issue||'Costo pendiente'),row.pvp==null&&'PVP pendiente'].filter(Boolean).join(' · ')).join(' / ')}</p>}
+   .map(row=>row.name+' · '+[row.cost==null&&(row.issue||'Costo pendiente'),row.available!==false&&row.pvp==null&&'PVP pendiente'].filter(Boolean).join(' · ')).join(' / ')}</p>}
  </div>;
 }
 
@@ -57,7 +57,7 @@ export default function CampaignCosting({benefit,update,source,exampleOnly=false
  const scenario=benefit.scenario??{presentation:'servir',kind:mode==='gift'?'amount':'price',items:[],value:null,reimbursement:null};
  const patch=fields=>update({scenario:{...scenario,...fields}});
  const search=searchable(query);
- const list=products?.filter(product=>searchable(product.name).includes(search)&&!scenario.items.some(item=>item.id===product.id)).slice(0,8);
+ const list=products?.filter(product=>offersSaleMode(product,scenario.presentation)&&searchable(product.name).includes(search)&&!scenario.items.some(item=>item.id===product.id)).slice(0,8);
  const result=products&&campaignTotals(scenario,products,mode);
  const checkoutExample=mode==='consumption'||mode==='gift'||benefit.discountTarget==='invoice';
  const amountField=(label,value,change,max)=> <label>{label}<input type="number" min="0" max={max??1000000} step="0.01" value={value??''}
@@ -69,7 +69,7 @@ export default function CampaignCosting({benefit,update,source,exampleOnly=false
    {products&&<RefreshCosts loading={loading} onRefresh={retry}/>}
   </div>
   <div className="cv-grid">
-   <label>Presentación<select value={scenario.presentation} onChange={event=>patch({presentation:event.target.value})}>{Object.entries(saleModes).map(([key,label])=><option key={key} value={key}>{label}</option>)}</select></label>
+   <label>Presentación<select value={scenario.presentation} onChange={event=>patch({presentation:event.target.value})}>{Object.entries(saleModes).map(([key,label])=><option key={key} value={key} disabled={key!==scenario.presentation&&scenario.items.some(item=>products?.find(product=>product.id===item.id)?.modes[key]?.available===false)}>{label}</option>)}</select></label>
    {mode==='discount'&&!exampleOnly&&<label>Mecánica<select value={scenario.kind} onChange={event=>patch({kind:event.target.value,value:null})}>{Object.entries(discountKinds).map(([key,label])=><option key={key} value={key}>{label}</option>)}</select></label>}
    {!exampleOnly&&(mode==='discount'||mode==='pick')&&amountField(mode==='pick'?'Cobro en el canje':scenario.kind==='percent'?'Descuento (%)':scenario.kind==='price'?'Precio promocional total (USD)':'Descuento (USD)',
     scenario.value,value=>patch({value,...(mode==='pick'?{kind:'price'}:{})}),scenario.kind==='percent'?100:undefined)}
@@ -79,7 +79,7 @@ export default function CampaignCosting({benefit,update,source,exampleOnly=false
    <label className="cv-search"><Search size={16}/><input type="search" aria-label={exampleOnly?'Buscar producto para la compra de ejemplo':'Buscar producto para el beneficio'} placeholder="Busca Waffle Bogati, Tosttini…" value={query} onChange={event=>setQuery(event.target.value)}/></label>
    {search&&<div className="cv-simulator-options">{list.length?list.map(product=><button type="button" className="cv-button" key={product.id} onClick={()=>{
     patch({items:[...scenario.items,{id:product.id,quantity:1}]});setQuery('');
-   }} disabled={scenario.items.length>=20}><Plus size={14}/>{product.name}</button>):<span className="cv-muted">Sin coincidencias.</span>}</div>}
+   }} disabled={scenario.items.length>=20}><Plus size={14}/>{product.name}</button>):<span className="cv-muted">Sin coincidencias para esta presentación.</span>}</div>}
    {scenario.items.map((item,index)=>{
     const row=result?.rows[index];
     return <div className="cv-simulator-item" key={item.id}>

@@ -1,7 +1,7 @@
 "use client";
 
 import {useEffect,useId,useRef,useState} from 'react';
-import {ArrowLeft,Check,Eye,EyeOff,KeyRound,MapPin,Pencil,Search,ShieldCheck,UserPlus,UserRound} from 'lucide-react';
+import {ArrowLeft,Check,Eye,EyeOff,History,KeyRound,MapPin,Pencil,Search,ShieldCheck,UserPlus,UserRound} from 'lucide-react';
 import {searchable} from '../../lib/convenio-display.mjs';
 import './access.css';
 
@@ -104,6 +104,33 @@ function formValues(event){
  return Object.fromEntries(form);
 }
 
+function RecipeDownloadHistory(){
+ const [offset,setOffset]=useState(0),[page,setPage]=useState(null),[error,setError]=useState('');
+ useEffect(()=>{
+  const controller=new AbortController();
+  fetch('/api/recipes/export?offset='+offset,{cache:'no-store',signal:controller.signal}).then(async response=>{
+   const data=await response.json();
+   if(!response.ok)throw Error(data.error);
+   if(!controller.signal.aborted)setPage({...data,offset});
+  }).catch(failure=>{if(!controller.signal.aborted)setError(failure.message);});
+  return ()=>controller.abort();
+ },[offset]);
+ return <>
+  {error?<p className="access-error" role="alert">{error}</p>:page?.offset!==offset?<p role="status">Cargando registro…</p>:page.total===0?<p>Aún no hay exportaciones.</p>:<>
+   <div className="access-table"><table><thead><tr><th>Fecha y hora</th><th>Cuenta</th><th>Descarga</th><th>Recetas</th></tr></thead>
+    <tbody>{page.events.map(event=><tr key={event.id}>
+     <td>{new Date(event.at).toLocaleString('es-EC',{timeZone:'America/Guayaquil'})}</td><td>{event.email}</td>
+     <td>{event.scope==='all'?'Catálogo completo':event.scope==='pickup'?<details><summary>LDM Pickup</summary>{event.recipeNames?.join(', ')}</details>:event.recipeName}</td><td>{event.count}</td>
+    </tr>)}</tbody>
+   </table></div>
+   <div className="access-editor-actions">
+    <button type="button" className="access-secondary" disabled={!offset} onClick={()=>setOffset(offset-50)}>Anterior</button>
+    <button type="button" className="access-secondary" disabled={offset+50>=page.total} onClick={()=>setOffset(offset+50)}>Siguiente</button>
+   </div>
+  </>}
+ </>;
+}
+
 export default function AccessSettings({onLogout,onUsersChange}){
  const [users,setUsers]=useState(null),[panel,setPanel]=useState(null);
  const [pdvs,setPdvs]=useState(null);
@@ -111,10 +138,11 @@ export default function AccessSettings({onLogout,onUsersChange}){
  const [pdvId,setPdvId]=useState('');
  const [busy,setBusy]=useState(false),[error,setError]=useState(''),[notice,setNotice]=useState('');
  const [retry,setRetry]=useState(0);
+ const [managesExports,setManagesExports]=useState(false),[historyOpen,setHistoryOpen]=useState(false);
  const page=useRef(null),heading=useRef(null),formError=useRef(null);
  useEffect(()=>{
   let active=true;
-  accessRequest().then(result=>{if(active){setUsers(result.users);setPdvs(result.pdvs??null);setError('');}})
+  accessRequest().then(result=>{if(active){setUsers(result.users);setPdvs(result.pdvs??null);setManagesExports(result.managesRecipeExports===true);setError('');}})
    .catch(error=>{if(active)setError(error.message);});
   return ()=>{active=false;};
  },[retry]);
@@ -139,6 +167,7 @@ export default function AccessSettings({onLogout,onUsersChange}){
   try{body=formValues(event);}catch(error){setError(error.message);return;}
   const action=panel?.action||'changeSharedPassword';
   if(action==='createUser'||action==='updateUser')body.canChangePassword=body.canChangePassword==='on';
+  if(managesExports&&(action==='createUser'||action==='updateUser'))body.canExportRecipes=body.canExportRecipes==='on';
   if(body.convenios==='pdv'&&!body.pdvId){setError('Busca y selecciona el PDV de esta cuenta.');return;}
   setBusy(true);
   try{
@@ -180,6 +209,7 @@ export default function AccessSettings({onLogout,onUsersChange}){
         {pdvs&&<ConvenioField role={role} permission={convenioPermission} onPermissionChange={setConvenioPermission}/>}
        </div>
        {pdvs&&convenioPermission==='pdv'&&<PdvPicker pdvs={pdvs} pdvId={pdvId} onChange={setPdvId}/>}
+       {managesExports&&<label className="access-checkbox"><input type="checkbox" name="canExportRecipes" defaultChecked={user?.canExportRecipes===true}/>Permitir exportar recetas a Excel, incluidos costos y catálogo completo</label>}
       </section>}
       <footer className="access-editor-footer">
        {error&&<p className="access-error" role="alert" ref={formError} tabIndex={-1}>{error}</p>}
@@ -203,12 +233,16 @@ export default function AccessSettings({onLogout,onUsersChange}){
    :users.length===0?<p className="access-empty">Todavía no hay usuarios con correo registrado.</p>
    :<div className="access-table"><table><thead><tr><th>Correo</th><th>Teléfono</th><th>Producto</th><th>Horeca</th>{pdvs&&<th>Convenios</th>}<th>Cambio de contraseña</th><th><span className="access-sr">Acciones</span></th></tr></thead>
     <tbody>{[...users].sort((a,b)=>a.email.localeCompare(b.email)).map(user=><tr key={user.id}>
-     <th scope="row">{user.email}</th><td>{user.phone}</td><td><span className={'access-role '+user.role}>{roleLabels[user.role]}</span></td><td>{horecaLabels[user.horeca||'none']}</td>
+     <th scope="row">{user.email}</th><td>{user.phone}</td><td><span className={'access-role '+user.role}>{roleLabels[user.role]}</span>{managesExports&&user.canExportRecipes&&<small className="access-pdv-name">Exporta recetas</small>}</td><td>{horecaLabels[user.horeca||'none']}</td>
      {pdvs&&<td><span className="access-role">{convenioLabels[user.convenios||'none']}</span>{user.pdvId&&<small className="access-pdv-name">{pdvs.find(pdv=>pdv.id===user.pdvId)?.name||'PDV por reasignar'}</small>}</td>}
      <td>{user.canChangePassword?'Permitido':'Solo Edición'}</td>
      <td><div className="access-row-actions"><button type="button" className="access-icon" aria-label={`Editar acceso de ${user.email}`} title="Editar acceso" onClick={()=>open({action:'updateUser',user})} disabled={busy}><Pencil size={17}/></button>
       <button type="button" className="access-icon" aria-label={`Restablecer contraseña de ${user.email}`} title="Restablecer contraseña" onClick={()=>open({action:'resetUserPassword',user})} disabled={busy}><KeyRound size={17}/></button></div></td>
     </tr>)}</tbody></table></div>}
+  {managesExports&&<details className="access-shared" onToggle={event=>setHistoryOpen(event.currentTarget.open)}>
+   <summary><History size={16}/> Registro de descargas de recetas</summary>
+   {historyOpen&&<RecipeDownloadHistory/>}
+  </details>}
   <details className="access-shared">
    <summary>Claves compartidas</summary>
    <p className="access-help">Al cambiar una clave compartida se cierran todas las sesiones.</p>

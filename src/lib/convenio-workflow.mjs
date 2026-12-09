@@ -1,7 +1,7 @@
 import {randomUUID} from 'node:crypto';
 import {RecipeError,convenioCodeConflict} from './recipe-errors.mjs';
 import {validateRecipePhoto} from './recipe-photo.mjs';
-import {availabilityAt,benefitMode,billingModes,caseType,offerAvailability,offerClock,offerGroups,offerMediaUrl,offerTypes,redemptionScopes,unsubmittedOffer} from './convenio-display.mjs';
+import {availabilityAt,benefitEmojis,benefitMode,billingModes,caseType,offerAvailability,offerClock,offerGroups,offerMediaUrl,offerTypes,redemptionScopes,unsubmittedOffer} from './convenio-display.mjs';
 import {campaignScenario,campaignTotals} from './convenio-costing.mjs';
 
 const assert=(condition,message,status=400)=>{if(!condition)throw new RecipeError(message,status);};
@@ -16,7 +16,7 @@ function cardCodes(details){
   return code?[code]:[];
  });
 }
-const checkCodes=action=>!['archive','delete','return','revise'].includes(action);
+const checkCodes=action=>!['archive','delete','return','revise','editCheckoutGuide'].includes(action);
 export function validateOfferCodeRegistry(record,action,readOthers){
  if(!checkCodes(action))return;
  const requested=new Set(cardCodes(latest(record).details));
@@ -29,6 +29,11 @@ const str=(value,max,field)=>{
  assert(typeof value==='string'&&value.trim().length<=max,'Revisa el campo '+field+'.');
  return value.trim();
 };
+function benefitEmoji(value){
+ const emoji=str(value,8,'Emoji del beneficio');
+ assert(!emoji||benefitEmojis.some(([option])=>option===emoji),'Selecciona un emoji de la lista.');
+ return emoji;
+}
 const safeDate=value=>/^\d{4}-\d{2}-\d{2}$/.test(value)&&Number.isFinite(Date.parse(value))&&new Date(value+'T00:00:00Z').toISOString().slice(0,10)===value;
 const safeTime=value=>/^([01]\d|2[0-3]):[0-5]\d$/.test(value);
 function media(value,field){
@@ -84,6 +89,7 @@ function draftDetails(data,pdvs,coordinator,{requester,previous,copiedArtwork}){
  const entries=benefits.map((value,index)=>{
   const benefit=value??{};
   const fields={
+   ...(benefit.emoji!==undefined?{emoji:benefitEmoji(benefit.emoji)}:{}),
    title:str(benefit.title,160,'Beneficio'),products:str(benefit.products,350,'Productos incluidos'),
    code:str(benefit.code,80,'Código de caja'),validation:str(benefit.validation,600,'Qué pedir al cliente'),
    charge:str(benefit.charge,160,'Cobro al cliente'),reimbursement:str(benefit.reimbursement,160,'Reembolso al PDV'),
@@ -144,7 +150,7 @@ function draftDetails(data,pdvs,coordinator,{requester,previous,copiedArtwork}){
  return {
   title,type:data.type,partner:structured&&!agreement?'':str(data.partner,120,'Empresa'),requester,
   ...(agreement?{partnerLogoUrl:media(data.partnerLogoUrl,'el logo de la institución'),couponQuantity:coupons,artwork:artwork&&artwork!==retainedArtwork?validateRecipePhoto(artwork):artwork}:{}),
-  ...terms,notes:str(data.notes,1500,'Observaciones para TI'),benefits:entries,
+  ...terms,notes:str(data.notes,1500,'Observaciones para TI'),checkoutGuide:str(data.checkoutGuide,1600,'Cómo facturar en el POS'),benefits:entries,
  };
 }
 function validateSchedule(details){
@@ -185,6 +191,7 @@ export function changeOffer(record,body,actor,pdvs,now=new Date()){
  let next=record?structuredClone(record):null;
  let note='';
  let eventPdvs=[];
+ let guideEdit;
  function submit(version){
   validateSubmission(version.details);
   eventPdvs=version.details.pdvIds;
@@ -214,6 +221,35 @@ export function changeOffer(record,body,actor,pdvs,now=new Date()){
   assert(!next.archived||['restore','delete'].includes(body.action),'Restaura la ficha antes de continuar.',409);
   const version=latest(next);
   switch(body.action){
+   case 'editCheckoutGuide': {
+    assert(coordinator,'Solo Coordinación de Producto puede editar la guía de caja vigente.',403);
+    const published=next.versions.find(item=>item.number===body.version);
+    assert(published?.confirmations.length,'Esta versión aún no está confirmada en caja.',409);
+    const visible=pdvs.some(pdv=>publishedForPdv(next,pdv.id,offerClock(now))?.version===published.number);
+    assert(visible,'Esta versión ya no está vigente en caja.',409);
+    const details=published.details;
+    const checkoutGuide=str(body.checkoutGuide,1600,'Cómo facturar en el POS');
+    const notes=body.benefitNotes;
+    assert(Array.isArray(notes)&&notes.length===details.benefits.length,'Revisa las notas de los beneficios.');
+    const instructions=notes.map(value=>str(value,1600,'Nota por beneficio'));
+    const emojis=body.benefitEmojis;
+    assert(emojis===undefined||Array.isArray(emojis)&&emojis.length===details.benefits.length,'Revisa los emojis de los beneficios.');
+    const icons=emojis?.map(benefitEmoji);
+    const agreement=caseType(details)==='Convenio';
+    const artwork=body.artwork===undefined?details.artwork:body.artwork===''&&agreement?'':agreement?validateRecipePhoto(body.artwork):details.artwork;
+    assert(checkoutGuide||(instructions.every(Boolean)&&instructions.length),'Escribe una guía general o los pasos de cada beneficio.');
+    guideEdit={version:published.number,changes:[]};
+    const set=(field,oldValue,newValue,write)=>{if(oldValue!==newValue){guideEdit.changes.push({field,before:oldValue,after:newValue});write();}};
+    set('Cómo facturar',details.checkoutGuide||'',checkoutGuide,()=>{details.checkoutGuide=checkoutGuide;});
+    details.benefits.forEach((item,i)=>set('Nota · '+(item.title||i+1),item.instructions||'',instructions[i],()=>{item.instructions=instructions[i];}));
+    if(icons)details.benefits.forEach((item,i)=>set('Emoji · '+(item.title||i+1),item.emoji||'',icons[i],()=>{item.emoji=icons[i];}));
+    if(artwork!==details.artwork){
+     guideEdit.changes.push({field:'Arte',before:details.artwork?'Imagen anterior':'Sin imagen',after:artwork?'Imagen actualizada':'Sin imagen'});
+     details.artwork=artwork;
+    }
+    assert(guideEdit.changes.length,'No hay cambios para guardar.');
+    break;
+   }
    case 'delete':
     assert(unsubmittedOffer(next),'Solo puedes eliminar un borrador que nunca se envió a aprobación.',409);
     // Preserve the revision guard and discard the draft payload without requiring DELETE grants.
@@ -290,7 +326,7 @@ export function changeOffer(record,body,actor,pdvs,now=new Date()){
  }
  next.revision++;
  next.updatedAt=at;
- next.activity.unshift({action:body.action==='create'&&body.submitNow===true?'submit':body.action,version:latest(next).number,at,actor:actor.email,note,pdvIds:eventPdvs});
+ next.activity.unshift({action:body.action==='create'&&body.submitNow===true?'submit':body.action,version:guideEdit?.version??latest(next).number,at,actor:actor.email,note,pdvIds:eventPdvs,...(guideEdit?{changes:guideEdit.changes}:{})});
  return next;
 }
 
@@ -298,15 +334,16 @@ export function staffOffers(records,actor){
  return records.filter(record=>owner(record,actor)).map(record=>{
   const {versions,...rest}=record;
   const current=versions.at(-1);
-  return {...rest,current:{...current,details:{...current.details,requester:record.author}},hasPublished:versions.some(version=>version.confirmations.length>0)};
+  const publishedGuide=actor.convenios==='coordinator'?versions.filter(version=>version.confirmations.length>0).map(({number,details})=>({number,checkoutGuide:details.checkoutGuide||'',artwork:Boolean(details.artwork),benefits:details.benefits.map(({title,instructions,emoji})=>({title,instructions,emoji}))})):undefined;
+  return {...rest,current:{...current,details:{...current.details,requester:record.author}},hasPublished:versions.some(version=>version.confirmations.length>0),...(publishedGuide?{publishedGuide}:{})};
  });
 }
 
 function offerSnapshot(record,version,availability,publishedAt,benefits=version.details.benefits,schedule=version.details){
- const {title,type,partner,partnerLogoUrl,couponQuantity,artwork,format}=version.details;
+ const {title,type,partner,partnerLogoUrl,couponQuantity,artwork,format,checkoutGuide}=version.details;
  const {startsOn,endsOn,opens,closes}=schedule;
  const visual={...(partnerLogoUrl?{partnerLogoUrl}:{}),...(artwork?{artwork}:{}),...(couponQuantity?{couponQuantity}:{})};
- return {id:record.id,version:version.number,details:{title,type,partner,...visual,...(format===2?{format}:{}),startsOn,endsOn,opens,closes,benefits},availability,publishedAt};
+ return {id:record.id,version:version.number,details:{title,type,partner,...visual,...(checkoutGuide?{checkoutGuide}:{}),...(format===2?{format}:{}),startsOn,endsOn,opens,closes,benefits},availability,publishedAt};
 }
 
 function publishedForPdv(record,pdvId,clock){

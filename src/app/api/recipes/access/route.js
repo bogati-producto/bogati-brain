@@ -4,6 +4,7 @@ import {changeRecipeUsers,publicUsers} from '../../../../lib/recipe-users.mjs';
 import {recipeBody,recipeFailure,RecipeError} from '../../../../lib/recipe-errors.mjs';
 import {conveniosEnabled,currentPdvDirectory} from '../../../../lib/convenio-directory.mjs';
 import {cloudEnabled} from '../../../../lib/recipe-cloud.mjs';
+import {managesRecipeExports} from '../../../../lib/recipe-export-access.mjs';
 
 export const runtime='nodejs';
 const headers={'Cache-Control':'no-store'};
@@ -11,8 +12,9 @@ const headers={'Cache-Control':'no-store'};
 export async function GET(req){
  try{
   const access=await currentAccess();
-  if(recipeSession(req,access)?.role!=='admin')throw new RecipeError('Solo Edición puede administrar usuarios.',403);
-  return Response.json({users:publicUsers(access),...(conveniosEnabled()?{pdvs:await currentPdvDirectory()}:{})},{headers});
+  const session=recipeSession(req,access);
+  if(session?.role!=='admin')throw new RecipeError('Solo Edición puede administrar usuarios.',403);
+  return Response.json({users:publicUsers(access),managesRecipeExports:managesRecipeExports(session),...(conveniosEnabled()?{pdvs:await currentPdvDirectory()}:{})},{headers});
  }catch(error){return recipeFailure(error,'access-list');}
 }
 

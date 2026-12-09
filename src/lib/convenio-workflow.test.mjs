@@ -7,7 +7,38 @@ import test from 'node:test';
 import {issueRecipeSession} from './recipe-auth.mjs';
 import {activeStaffOffers,changeOffer,expiredStaffOffers,offerRegister,pdvOffers,staffOffers} from './convenio-workflow.mjs';
 import {registerEntries} from './convenio-register.mjs';
-import {campaignTotals} from './convenio-costing.mjs';
+import {campaignTotals,offersSaleMode,simulationTotals} from './convenio-costing.mjs';
+
+test('An unavailable presentation cannot contribute cost or PVP, while a missing PVP still permits a fixed-price simulation',()=>{
+ const products=[{id:'cup',name:'Cono en vaso',modes:{
+  servir:{available:false,pvp:2,cost:.5,issue:'Esta presentación no se ofrece.'},
+  pickup:{available:true,pvp:null,cost:.75},
+ }}];
+ const items=[{id:'cup',quantity:2}];
+ assert.equal(offersSaleMode(products[0],'servir'),false);
+ assert.equal(campaignTotals({items,presentation:'servir',kind:'price',value:4},products,'discount').promoMargin,null);
+ const result=simulationTotals([{...items[0],presentation:'pickup'}],products,4);
+ assert.equal(result.cost,1.5);
+ assert.equal(result.habitual,null);
+ assert.equal(result.promoProfit.toFixed(2),'1.98');
+ assert.equal(campaignTotals({items,presentation:'pickup',kind:'percent',value:20},products,'discount').promo,null);
+});
+
+test('The standalone simulator compares the same basket at two prices using each row’s presentation',()=>{
+ const products=[{id:'magica',name:'Copa Mágica',modes:{servir:{pvp:3.6,cost:1.35},delivery:{pvp:4.1,cost:1.65}}}];
+ const items=[{id:'magica',quantity:1,presentation:'servir'},{id:'magica',quantity:1,presentation:'delivery'}];
+ const result=simulationTotals(items,products,4.99);
+ assert.equal(result.habitual.toFixed(2),'7.70');
+ assert.equal(result.cost,3);
+ assert.equal(result.promoProfit.toFixed(2),'1.34');
+ assert.equal(result.promoMargin.toFixed(1),'30.9');
+ assert.equal(simulationTotals(items,products,0).promoProfit,-3);
+ assert.equal(simulationTotals(items,products,0).promoMargin,null);
+ assert.equal(simulationTotals(items,products,null).promoProfit,null);
+ const unavailable=simulationTotals([...items,{id:'otro',quantity:1,presentation:'delivery'}],products,4.99);
+ assert.equal(unavailable.promoProfit,null);
+ assert.equal(unavailable.habitual,null);
+});
 import {currentPublishedOffer,duplicateBenefit,editableOffer,formatRedemptionLimit,matchPastedPdvs,offerAvailability,offerClock,offerEmail,searchable} from './convenio-display.mjs';
 import {openConvenioStore} from './convenio-store.mjs';
 import {GET,POST} from '../app/api/recipes/convenios/route.js';
@@ -23,6 +54,28 @@ const branch=(pdv,email)=>({id:pdv.id,credentialVersion:'test',email,role:'viewe
 const benefit={title:'2 Tuli Bogati por $5,50',products:'2 Tuli Bogati',charge:'$5,50',instructions:'Registra 2 Tuli Bogati en la factura.'};
 const promo={title:benefit.title,type:'Descuento',requester:'Eduardo Naula',pdvIds:[colon.id,chillogallo.id],startsOn:'2026-11-27',endsOn:'2026-12-26',opens:'09:30',closes:'19:00',notes:'Observaciones internas',benefits:[benefit]};
 const artwork='data:image/jpeg;base64,/9j/2Q==';
+
+test('Coordinación updates only the live checkout guide while a replacement draft stays private',()=>{
+ const now=new Date('2026-12-08T16:00:00Z');
+ let record=changeOffer(null,{action:'create',submitNow:true,details:promo},author,directory,now);
+ for(const action of ['approve','sent','confirm','revise']){
+  record=changeOffer(record,{action,revision:record.revision,pdvIds:[colon.id]},product,directory,now);
+ }
+ const change={action:'editCheckoutGuide',revision:record.revision,version:1,checkoutGuide:'Registra la promoción.\nVerifica el total.',benefitNotes:[''],benefitEmojis:['🥇'],details:{pdvIds:[chillogallo.id]}};
+ assert.throws(()=>changeOffer(record,change,author,directory,now),{status:403});
+ assert.throws(()=>changeOffer(record,{...change,version:2},product,directory,now),{status:409});
+ assert.throws(()=>changeOffer(record,{...change,benefitEmojis:['texto']},product,directory,now),{status:400});
+ const next=changeOffer(record,change,product,directory,now);
+ assert.deepEqual(next.versions[1],record.versions[1]);
+ assert.deepEqual(next.versions[0].confirmations,record.versions[0].confirmations);
+ assert.equal(next.versions[0].details.benefits[0].charge,benefit.charge);
+ assert.equal(pdvOffers([next],colon.id,now)[0].details.checkoutGuide,change.checkoutGuide);
+ assert.equal(pdvOffers([next],colon.id,now)[0].details.benefits[0].emoji,'🥇');
+ assert.deepEqual(pdvOffers([next],chillogallo.id,now),[]);
+ assert.equal(next.activity[0].version,1);
+ assert.equal(next.activity[0].changes[0].after,change.checkoutGuide);
+ assert.throws(()=>changeOffer(next,change,product,directory,now),{status:409});
+});
 
 test('A new promotion can be sent directly and retains a private Product costing snapshot',()=>{
  const scenario={items:[{id:'magic',quantity:2}],presentation:'servir',kind:'price',value:4.99};

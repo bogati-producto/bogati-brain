@@ -2,7 +2,7 @@
 
 import {useEffect,useId,useRef,useState} from 'react';
 import {ArrowLeft,ArrowRight,Check,ClipboardPaste,Copy,CreditCard,Info,Plus,Search,Store,TicketPercent,Trash2,UserRound,X} from 'lucide-react';
-import {billingModes,duplicateBenefit,editableOffer,formatOfferDate,formatOfferHours,matchPastedPdvs,redemptionScopes,searchable} from '../../lib/convenio-display.mjs';
+import {benefitEmojis,billingModes,duplicateBenefit,editableOffer,formatOfferDate,formatOfferHours,matchPastedPdvs,redemptionScopes,searchable} from '../../lib/convenio-display.mjs';
 import {campaignDiscountText,campaignMoney,campaignScenario} from '../../lib/convenio-costing.mjs';
 import RecipePhotoField from '../product/RecipePhotoField';
 import AgreementCard from './AgreementCard';
@@ -10,6 +10,13 @@ import CampaignCosting,{useCampaignProducts} from './CampaignCosting';
 
 const emptyBenefit=()=>({id:crypto.randomUUID(),mode:'',scope:'selected',pdvIds:[],title:''});
 const emptyOffer=type=>({format:2,title:'',type,partner:'',notes:'',benefits:[emptyBenefit()]});
+
+export function BenefitEmojiField({value,onChange,label='Emoji del beneficio'}){
+ return <label>{label}<select value={value||''} onChange={event=>onChange(event.target.value)}>
+  <option value="">Sin emoji</option>
+  {benefitEmojis.map(([emoji,name])=><option key={emoji} value={emoji}>{emoji} {name}</option>)}
+ </select></label>;
+}
 
 const fieldGuide={
  title:['Nombre del beneficio','Es el título que el PDV verá en la lista. Describe el beneficio en una frase corta.','2 Tuli Bogati por $5,50'],
@@ -237,6 +244,7 @@ function BenefitEditor({benefit,update,directory,coordinator,requiresTitle,step,
  return <>
   {step===1?<div className="cv-grid">
    <div>{heading('title','Nombre del beneficio')}<input id={fieldId+'title'} {...field('title')} maxLength={160} placeholder={requiresTitle?'Ej. Sorteo en la radio o 2 Copas Mágicas por $4,99':undefined}/></div>
+   <BenefitEmojiField value={benefit.emoji} onChange={emoji=>update({emoji})}/>
   </div>:<>
    <BillingChoice mode={mode} update={changes=>update({...changes,
     ...(changes.mode==='consumption'&&!benefit.beneficiaries?.length?{beneficiaries:[{name:'',cedula:''}]}:{})})}/>
@@ -319,7 +327,7 @@ function StepPreview({details,benefits,directory}){
   {benefits.map(benefit=>{
    const locations=directory.filter(pdv=>benefit.pdvIds?.includes(pdv.id));
    return <section key={benefit.id}>
-    <h3>{benefit.title||'Nombre del beneficio'}</h3>
+    <h3>{benefit.emoji&&<span aria-hidden="true">{benefit.emoji} </span>}{benefit.title||'Nombre del beneficio'}</h3>
     {benefit.mode&&<span className="cv-card-type">{billingModes[benefit.mode]}</span>}
     <p className="cv-place"><Store size={15}/>{benefit.mode==='consumption'||benefit.scope==='national'?'Nacional':locations.length===1?locations[0].name:locations.length?locations.length+' PDV':'PDV por definir'}</p>
     {benefit.startsOn&&benefit.endsOn&&<p>{formatOfferDate(benefit.startsOn)} – {formatOfferDate(benefit.endsOn)} · {formatOfferHours(benefit)}</p>}
@@ -421,6 +429,7 @@ export default function OfferEditor({record,directory,coordinator,newType,onSave
    <h2 ref={heading} tabIndex={-1} className="cv-wizard-heading">{steps[step]}</h2>
    {warning&&<p className="cv-error" role="alert">{warning}</p>}
    {step===1&&campaignName&&<label className="cv-editor-title">Nombre de la campaña<input {...value('title')} maxLength={150} placeholder="Promociones Quito"/></label>}
+   {step===1&&<label className="cv-editor-title">Cómo facturar en el POS <span className="cv-muted">(opcional · para todos los beneficios)</span><textarea {...value('checkoutGuide')} rows={3} maxLength={1600} placeholder="Escribe un paso por línea."/></label>}
    {step===1&&agreement&&<>
     <label className="cv-editor-title">Institución<input {...value('partner')} maxLength={120}/></label>
     <details className="cv-panel cv-disclosure">

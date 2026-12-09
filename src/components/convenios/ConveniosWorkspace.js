@@ -3,9 +3,10 @@
 import {useEffect,useRef,useState} from 'react';
 import Image from 'next/image';
 import {Archive,ArchiveRestore,ArrowLeft,ArrowRight,Check,Copy,ExternalLink,Eye,Mail,Plus,RefreshCw,Search,Store,TicketPercent,Trash2} from 'lucide-react';
-import {benefitMode,billingActions,billingModes,caseType,currentPublishedOffer,editableOffer,formatOfferDate,formatOfferHours,formatOfferMonth,formatRedemptionLimit,offerAvailability,offerClock,offerEmail,offerEvents,offerStates,searchable,unsubmittedOffer} from '../../lib/convenio-display.mjs';
+import {benefitMode,billingActions,billingModes,caseType,currentPublishedOffer,editableOffer,formatOfferDate,formatOfferHours,formatOfferMonth,formatRedemptionLimit,offerAvailability,offerClock,offerEmail,offerEvents,offerMediaUrl,offerStates,searchable,unsubmittedOffer} from '../../lib/convenio-display.mjs';
+import RecipePhotoField from '../product/RecipePhotoField';
 import AgreementCard from './AgreementCard';
-import OfferEditor,{Locations,QuickDialog} from './OfferEditor';
+import OfferEditor,{BenefitEmojiField,Locations,QuickDialog} from './OfferEditor';
 import PdvRegister from './PdvRegister';
 import {CostComparison,RefreshCosts,useCampaignProducts} from './CampaignCosting';
 import {campaignTotals} from '../../lib/convenio-costing.mjs';
@@ -40,6 +41,61 @@ function Availability({available}){
  return <span className={'cv-status cv-status-'+available.status}>{available.label}</span>;
 }
 
+function CheckoutSteps({value}){
+ const steps=value.split(/\r?\n/).map(line=>line.trim().replace(/^\d+[.)-]\s*/,'')).filter(Boolean);
+ return <ol className="cv-checkout-steps">{steps.map((step,i)=><li key={i}>{step}</li>)}</ol>;
+}
+
+function CheckoutOverview({offer}){
+ const {details}=offer;
+ const [copyStatus,setCopyStatus]=useState('');
+ const instructions=details.benefits.map(benefit=>benefit.instructions).filter(Boolean);
+ const common=details.checkoutGuide||(instructions.length===details.benefits.length&&new Set(instructions).size===1?instructions[0]:'');
+ const logo=offerMediaUrl(details.partnerLogoUrl);
+ return <section className="cv-checkout" aria-label="Guía rápida de caja">
+  <div className="cv-panel cv-checkout-summary">
+   <div className="cv-panel-head"><h2>Beneficios en caja</h2>{logo&&<Image className="cv-checkout-logo" src={logo} alt="" width={88} height={40} unoptimized referrerPolicy="no-referrer"/>}</div>
+   <ul className="cv-checkout-list">
+    {details.benefits.map((benefit,index)=>{
+     const mode=benefitMode(details,benefit),code=mode==='consumption'?null:benefit.code;
+     const enabled=(benefit.availability||offer.availability)?.status==='active';
+     return <li key={benefit.id||index}>
+      <div><strong className="cv-benefit-name">{benefit.emoji&&<span aria-hidden="true" className="cv-benefit-emoji">{benefit.emoji}</span>}{benefit.title||billingModes[mode]||'Beneficio'}</strong>{benefit.availability&&!enabled&&<Availability available={benefit.availability}/>}</div>
+      <div>{code?<><code>{code}</code><button type="button" className="cv-text-button" aria-label={'Copiar código '+code} onClick={async()=>{try{await navigator.clipboard.writeText(code);setCopyStatus('Código '+code+' copiado.');}catch{setCopyStatus('No se pudo copiar. El código está visible.');}}}><Copy size={14}/>Copiar</button></>:<small>{mode==='consumption'?'Consultar por cédula':mode==='discount'?'Sin código · Descuento directo':billingModes[mode]}</small>}</div>
+      <div>{benefit.products&&<strong>{benefit.products}</strong>}<span>{benefit.discountValue||benefit.allowance||benefit.charge||(!benefit.products?benefit.validation:'')}</span></div>
+     </li>;
+    })}
+   </ul>
+   <span role="status" className="cv-muted">{copyStatus}</span>
+  </div>
+  <section className="cv-panel cv-checkout-guide"><h2>Cómo facturar en el POS</h2>
+   {common&&<CheckoutSteps value={common}/>}
+   {details.benefits.filter(b=>b.instructions&&b.instructions!==common).map((b,i)=><div className="cv-checkout-note" key={b.id||i}><strong>{b.title||'Este beneficio'}</strong><CheckoutSteps value={b.instructions}/></div>)}
+   {!common&&!instructions.length&&<p className="cv-muted">Todavía no hay pasos de facturación para esta ficha.</p>}
+  </section>
+ </section>;
+}
+
+function EditCheckoutGuide({guide,agreement,artworkUrl,busy,error,onClose,onSave}){
+ const [checkoutGuide,setGuide]=useState(guide.checkoutGuide);
+ const [benefitNotes,setNotes]=useState(guide.benefits.map(b=>b.instructions||''));
+ const [benefitEmojis,setEmojis]=useState(guide.benefits.map(b=>b.emoji||''));
+ const [artwork,setArtwork]=useState(undefined);
+ return <QuickDialog title="Editar guía de caja" onClose={onClose} side>
+  <form onSubmit={event=>{event.preventDefault();onSave({action:'editCheckoutGuide',version:guide.number,checkoutGuide,benefitNotes,benefitEmojis,artwork});}}>
+   <fieldset disabled={busy} className="cv-form-fieldset cv-guide-fields">
+    <p className="cv-muted">El convenio seguirá vigente. Los códigos, productos y PDV se cambian mediante una nueva versión para TI.</p>
+    {error&&<p className="cv-error" role="alert">{error}</p>}
+    <label>Cómo facturar en el POS<textarea data-dialog-focus rows={5} maxLength={1600} value={checkoutGuide} onChange={event=>setGuide(event.target.value)} placeholder="Escribe un paso por línea."/></label>
+    <div className="cv-grid">{guide.benefits.map((benefit,index)=><BenefitEmojiField key={index} label={'Emoji · '+(benefit.title||'Beneficio '+(index+1))} value={benefitEmojis[index]} onChange={emoji=>setEmojis(icons=>icons.map((value,i)=>i===index?emoji:value))}/>)}</div>
+    <details className="cv-disclosure"><summary>Instrucciones por beneficio</summary>{guide.benefits.map((benefit,index)=><label key={index}>{benefit.title||'Beneficio '+(index+1)}<textarea rows={3} maxLength={1600} value={benefitNotes[index]} onChange={event=>setNotes(notes=>notes.map((note,i)=>i===index?event.target.value:note))}/></label>)}</details>
+    {agreement&&<RecipePhotoField label="arte del convenio" photo={(artwork??artworkUrl)?{url:artwork??artworkUrl}:null} onChange={photo=>setArtwork(photo?.url||'')}/>}
+    <button className="cv-button cv-primary" type="submit" disabled={!checkoutGuide.trim()&&!benefitNotes.every(note=>note.trim())}>Guardar guía</button>
+   </fieldset>
+  </form>
+ </QuickDialog>;
+}
+
 function OfferContents({offer,locations=[],directory=[]}){
  const details=offer.details;
  const separate=details.format===2;
@@ -54,8 +110,7 @@ function OfferContents({offer,locations=[],directory=[]}){
    const redemption=formatRedemptionLimit(benefit);
    const targets=benefit.locations||directory.filter(pdv=>benefit.pdvIds?.includes(pdv.id)).map(pdv=>pdv.name);
    return <section className="cv-panel cv-benefit" key={benefit.id||index}>
-   <div className="cv-panel-head"><h2>{action||benefit.title||'Cómo aplicar en caja'}</h2>{benefit.availability&&<Availability available={benefit.availability}/>}</div>
-   {action&&benefit.title!==details.title&&<p className="cv-muted cv-hint">{benefit.title}</p>}
+   <div className="cv-panel-head"><h2>{benefit.title||action||'Beneficio'}</h2>{benefit.availability&&<Availability available={benefit.availability}/>}</div>
    <dl className="cv-facts">
     {mode&&<div><dt>Modalidad</dt><dd>{billingModes[mode]}</dd></div>}
     {benefit.allowance&&<div><dt>Cupo inicial de referencia</dt><dd><strong>{benefit.allowance}</strong></dd></div>}
@@ -73,7 +128,6 @@ function OfferContents({offer,locations=[],directory=[]}){
      {targets.length===1&&<div><dt>PDV</dt><dd>{targets[0]}</dd></div>}</>}
    </dl>
    {targets.length>1&&<details className="cv-disclosure cv-targets"><summary>{targets.length} PDV</summary><ul>{targets.map(name=><li key={name}>{name}</li>)}</ul></details>}
-   {benefit.instructions&&<div className="cv-instructions"><p>{benefit.instructions}</p></div>}
    <div className="cv-actions">
     {benefit.exampleUrl&&<a className="cv-button" href={benefit.exampleUrl} target="_blank" rel="noreferrer">Ver ticket de ejemplo<ExternalLink size={14}/></a>}
     {benefit.tutorialUrl&&<a className="cv-button" href={benefit.tutorialUrl} target="_blank" rel="noreferrer">Ver tutorial<ExternalLink size={14}/></a>}
@@ -206,6 +260,7 @@ function Activity({record}){
    <strong>{offerEvents[event.action]}</strong>
    <span>Versión {event.version} · {displayTime.format(new Date(event.at))} · {event.actor}{event.pdvIds.length?' · '+event.pdvIds.length+' PDV':''}</span>
    {event.note&&<p>{event.note}</p>}
+     {event.changes?.length>0&&<details className="cv-disclosure"><summary>Ver qué cambió</summary>{event.changes.map((change,i)=><div className="cv-history-change" key={i}><strong>{change.field}</strong><div>Antes: {change.before||'Sin texto'}</div><div>Después: {change.after||'Sin texto'}</div></div>)}</details>}
   </li>)}</ol>
  </details>;
 }
@@ -304,6 +359,7 @@ export default function ConveniosWorkspace({permission,actor}){
  const [preview,setPreview]=useState(false);
  const [replicating,setReplicating]=useState(false);
  const [management,setManagement]=useState('');
+ const [editingGuide,setEditingGuide]=useState(false);
  const [registerFilters,setRegisterFilters]=useState({});
  const [staffState,setStaffState]=useState('');
  const [list,setList]=useState('active'),[kind,setKind]=useState('all'),[retry,setRetry]=useState(0);
@@ -348,7 +404,7 @@ export default function ConveniosWorkspace({permission,actor}){
   if(loading||busy)return;
   setLoading(true);setError('');setNotice('');setRetry(value=>value+1);
  }
- function pick(selection){setSelected(selection);setPreview(false);setReplicating(false);setManagement('');setError('');setNotice('');}
+ function pick(selection){setSelected(selection);setPreview(false);setReplicating(false);setManagement('');setEditingGuide(false);setError('');setNotice('');}
  const activeList=list==='active';
  const expiredList=list==='expired';
  const registerList=!isPdv&&list==='register';
@@ -367,18 +423,22 @@ export default function ConveniosWorkspace({permission,actor}){
   ||(selected?.view==='active'?active.find(item=>item.id===selected.id):null);
  const staffRecord=record&&!publishedDetail&&!isPdv?record:null;
  const publishedStaffRecord=publishedDetail&&!isPdv&&record?records.find(item=>item.id===record.id):null;
+ const liveGuide=coordinator&&publishedDetail&&!expiredDetail&&!publishedStaffRecord?.archived?publishedStaffRecord?.publishedGuide?.find(guide=>guide.number===record.version):null;
  const editing=!isPdv&&(newOffer||!staffRecord?.archived&&['draft','returned'].includes(staffRecord?.current.state));
  const deletable=staffRecord&&unsubmittedOffer(staffRecord);
  const canArchive=staffRecord&&(coordinator||deletable);
+ const manageRecord=staffRecord||(coordinator&&!expiredDetail?publishedStaffRecord:null);
  const defaultStaffList=coordinator?'follow':'mine';
  function manage(action){setError('');setManagement(action);}
  async function act(body){
   if(busy||loading)return;
   setBusy(true);setError('');setNotice('');
   try{
-   const {id,...result}=await request({method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({...body,id:staffRecord?.id,revision:staffRecord?.revision})});
+   const target=body.action==='editCheckoutGuide'?publishedStaffRecord:staffRecord||(body.action==='archive'?manageRecord:null);
+   const {id,...result}=await request({method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({...body,id:target?.id,revision:target?.revision})});
    receive(result);
-   setSelected(body.action==='delete'?null:{id});
+   if(body.action==='editCheckoutGuide')setEditingGuide(false);
+   else setSelected(body.action==='delete'?null:{id});
    setReplicating(false);
    setManagement('');
    if(body.action==='archive'||body.action==='restore'||body.action==='delete'){
@@ -415,7 +475,7 @@ export default function ConveniosWorkspace({permission,actor}){
   <header className="cv-header">
    <div>
     <h1>{newOffer?(selected.type==='Convenio'?'Nuevo convenio':'Nueva promoción'):details?.title||'Convenios y promociones'}</h1>
-    {details&&<div className="cv-subtitle">{caseType(details)}{details.partner?' · '+details.partner:''}{staffRecord&&' · Versión '+staffRecord.current.number}</div>}
+    {details&&<div className="cv-subtitle">{caseType(details)}{details.partner&&searchable(details.partner)!==searchable(details.title)?' · '+details.partner:''}{staffRecord&&' · Versión '+staffRecord.current.number}</div>}
     {(newOffer||staffRecord&&!preview)&&<p className="cv-subtitle cv-requester">Solicitante · {staffRecord?.author??actor}</p>}
     {staffRecord?.replicatedFrom&&!preview&&<p className="cv-subtitle">Replicada de {staffRecord.replicatedFrom.title}</p>}
     {isPdv&&data?.pdv&&!selected&&<p className="cv-place"><Store size={17}/>{data.pdv.name}</p>}
@@ -426,7 +486,9 @@ export default function ConveniosWorkspace({permission,actor}){
    </div>}
    {details&&<div className="cv-actions">
     {!preview&&<Availability available={publishedDetail?record.availability:staffRecord.archived?archivedStatus:{status:staffRecord.current.state,label:offerStates[staffRecord.current.state]}}/>}
-    {publishedStaffRecord&&<button type="button" className="cv-button" onClick={()=>pick({id:publishedStaffRecord.id})}>Abrir ficha interna</button>}
+    {liveGuide&&<button type="button" className="cv-button cv-primary" onClick={()=>setEditingGuide(true)} disabled={busy}>Editar guía de caja</button>}
+    {liveGuide&&<button type="button" className="cv-button" onClick={()=>manage('archive')} disabled={busy}><Archive size={16}/>Archivar {caseType(details).toLowerCase()}</button>}
+    {publishedStaffRecord&&<button type="button" className="cv-button" onClick={()=>pick({id:publishedStaffRecord.id})}>{liveGuide?'Gestionar cambios para TI':'Abrir ficha interna'}</button>}
     {staffRecord&&!editing&&<button type="button" className="cv-button" onClick={()=>setPreview(value=>!value)} disabled={busy}><Eye size={16}/>{preview?'Volver a la ficha':'Vista PDV'}</button>}
     {!preview&&canArchive&&<button type="button" className="cv-button" onClick={()=>manage(staffRecord.archived?'restore':'archive')} disabled={busy}>
      {staffRecord.archived?<><ArchiveRestore size={16}/>Restaurar</>:<><Archive size={16}/>Archivar</>}
@@ -439,7 +501,7 @@ export default function ConveniosWorkspace({permission,actor}){
    </div>}
   </header>
   {notice&&<p className="cv-notice" role="status">{notice}</p>}
-  {error&&<div className="cv-error" role="alert">{error}</div>}
+  {error&&!editingGuide&&<div className="cv-error" role="alert">{error}</div>}
   {!data&&!error&&<p className="cv-muted" role="status">Cargando convenios…</p>}
   {data&&!selected&&<>
    <div className="cv-toolbar">
@@ -473,8 +535,9 @@ export default function ConveniosWorkspace({permission,actor}){
   {data&&selected&&<>
    {returned&&<p className="cv-error"><strong>Corrección solicitada</strong> · {returned.note}</p>}
    {editing&&<div hidden={preview}><OfferEditor key={staffRecord?staffRecord.id+':'+staffRecord.revision:'new'} record={staffRecord} directory={data.directory} coordinator={coordinator} newType={selected.type} onSave={act} busy={busy}/></div>}
-   {record&&publishedDetail&&<OfferContents offer={record} locations={isPdv?[data.pdv.name]:publishedLocations(record)}/>}
-   {staffRecord&&preview&&<><p className="cv-notice">Vista PDV de la versión guardada.</p><OfferContents offer={staffRecord.current} directory={data.directory}/></>}
+   {record&&publishedDetail&&<><CheckoutOverview key={record.id+':'+record.version} offer={record}/><details className="cv-panel cv-disclosure cv-checkout-conditions"><summary>Ver condiciones y arte</summary><OfferContents offer={record} locations={isPdv?[data.pdv.name]:publishedLocations(record)}/></details></>}
+   {liveGuide&&editingGuide&&<EditCheckoutGuide guide={liveGuide} agreement={caseType(details)==='Convenio'} artworkUrl={details.artwork} busy={busy} error={error} onClose={()=>{setEditingGuide(false);setError('');}} onSave={act}/>}
+   {staffRecord&&preview&&<><p className="cv-notice">Vista PDV de la versión guardada.</p><CheckoutOverview offer={staffRecord.current}/><details className="cv-panel cv-disclosure cv-checkout-conditions"><summary>Ver condiciones y arte</summary><OfferContents offer={staffRecord.current} directory={data.directory}/></details></>}
    {staffRecord&&!editing&&!preview&&<>
     <StaffDetails key={staffRecord.id+':'+staffRecord.revision} record={staffRecord} directory={data.directory} coordinator={coordinator} onAction={act} busy={busy}/>
     {!staffRecord.archived&&<div className="cv-actions cv-duplicate">{details.benefits.length>0&&details.benefits.every(benefit=>benefitMode(details,benefit)!=='consumption')&&
@@ -489,7 +552,7 @@ export default function ConveniosWorkspace({permission,actor}){
     }}><Copy size={15}/>Duplicar como borrador</button></div>}
    </>}
    {staffRecord&&replicating&&<ReplicateOffer details={details} directory={data.directory} busy={busy} error={error} onClose={()=>setReplicating(false)} onSave={act}/>}
-   {staffRecord&&management&&<ManageOffer record={staffRecord} action={management} busy={busy} error={error} onClose={()=>{setManagement('');setError('');}} onAction={act}/>}
+   {manageRecord&&management&&<ManageOffer record={manageRecord} action={management} busy={busy} error={error} onClose={()=>{setManagement('');setError('');}} onAction={act}/>}
    {staffRecord&&!preview&&<Activity record={staffRecord}/>}
    {!record&&!newOffer&&<p className="cv-empty">Esta ficha ya no está disponible.</p>}
   </>}
