@@ -168,7 +168,7 @@ export default function AccessSettings({onLogout,onUsersChange}){
   const action=panel?.action||'changeSharedPassword';
   if(action==='createUser'||action==='updateUser')body.canChangePassword=body.canChangePassword==='on';
   if(managesExports&&(action==='createUser'||action==='updateUser'))body.canExportRecipes=body.canExportRecipes==='on';
-  if(process.env.NODE_ENV==='development'&&managesExports&&(action==='createUser'||action==='updateUser'))body.development=body.development==='on';
+  if(managesExports&&(action==='createUser'||action==='updateUser'))body.development=body.development==='on';
   if(body.convenios==='pdv'&&!body.pdvId){setError('Busca y selecciona el PDV de esta cuenta.');return;}
   setBusy(true);
   try{
@@ -211,7 +211,7 @@ export default function AccessSettings({onLogout,onUsersChange}){
        </div>
        {pdvs&&convenioPermission==='pdv'&&<PdvPicker pdvs={pdvs} pdvId={pdvId} onChange={setPdvId}/>}
        {managesExports&&<label className="access-checkbox"><input type="checkbox" name="canExportRecipes" defaultChecked={user?.canExportRecipes===true}/>Permitir exportar recetas a Excel, incluidos costos y catálogo completo</label>}
-       {process.env.NODE_ENV==='development'&&managesExports&&<label className="access-checkbox"><input type="checkbox" name="development" defaultChecked={user?.development===true} disabled={convenioPermission==='pdv'}/>Permitir acceso a Documentos de Desarrollo de Producto</label>}
+       {managesExports&&<label className="access-checkbox"><input type="checkbox" name="development" defaultChecked={user?.development===true} disabled={convenioPermission==='pdv'}/>Permitir acceso a Documentos de Desarrollo de Producto</label>}
       </section>}
       <footer className="access-editor-footer">
        {error&&<p className="access-error" role="alert" ref={formError} tabIndex={-1}>{error}</p>}

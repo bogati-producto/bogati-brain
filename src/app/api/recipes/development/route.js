@@ -5,14 +5,16 @@ import {canvasId, validateCanvas} from '../../../../lib/development-canvas.mjs';
 import {materialCost} from '../../../../lib/material-hub.mjs';
 import {recipeSession, sameOrigin} from '../../../../lib/recipe-auth.mjs';
 import {canUseDevelopment, developmentOwnerEmail} from '../../../../lib/development-access.mjs';
-import {localRecipeCatalog} from '../../../../lib/recipe-catalog-provider.mjs';
+import {readRecipeCatalog} from '../../../../lib/recipe-catalog-provider.mjs';
+import {cloudEnabled} from '../../../../lib/recipe-cloud.mjs';
+import {cloudCreateFolder, cloudDocument, cloudDocumentList, cloudOrganizeDocument, cloudSaveDocument} from '../../../../lib/development-cloud.mjs';
 import {RecipeError, recipeBody, recipeFailure} from '../../../../lib/recipe-errors.mjs';
 
 export const runtime = 'nodejs';
 const headers = {'Cache-Control':'no-store'};
 
 async function authorize(req) {
-  if (process.env.NODE_ENV !== 'development') throw new RecipeError('Documentos está disponible en desarrollo local.', 404);
+  if (!cloudEnabled() && process.env.NODE_ENV !== 'development') throw new RecipeError('Documentos requiere almacenamiento persistente.',404);
   const access = await currentAccess();
   const session = recipeSession(req, access);
   if (!session?.userId || !session.development) throw new RecipeError('Tu cuenta requiere acceso a Desarrollo de Producto.', 403);
@@ -48,26 +50,29 @@ function metadata(db,id,user) {
 }
 
 export async function GET(req) {
-  let db, catalog;
+  let db;
   try {
     const {session,users} = await authorize(req);
     const user = session.userId;
-    db = openCanvases(users);
+    const remote = cloudEnabled();
+    if (!remote) db = openCanvases(users);
     const id = new URL(req.url).searchParams.get('id');
     if (id !== null) {
-      const info = metadata(db,id,user);
-      const record = db.prepare('SELECT value, revision FROM canvases WHERE id=?').get(id);
+      if (!canvasId(id)) throw new RecipeError('Identificador inválido.');
+      const info = remote ? await cloudDocument(id,user) : metadata(db,id,user);
+      const record = remote ? info : db.prepare('SELECT value, revision FROM canvases WHERE id=?').get(id);
       const owned = info.owner === user;
-      const sharedWith = owned ? db.prepare('SELECT recipient FROM document_shares WHERE document=?').all(id).map(row => row.recipient) : [];
-      return Response.json({canvas:JSON.parse(record.value), revision:record.revision, owned, folder:owned?info.folder:null, sharedWith,
+      const sharedWith = !owned ? [] : remote ? info.recipients : db.prepare('SELECT recipient FROM document_shares WHERE document=?').all(id).map(row => row.recipient);
+      return Response.json({canvas:remote ? record.value : JSON.parse(record.value), revision:record.revision, owned, folder:owned?info.folder:null, sharedWith,
         ownerEmail:users.find(account => account.id===info.owner)?.email || ''}, {headers});
     }
-    catalog = localRecipeCatalog();
-    const state = catalog.read();
+    const state = await readRecipeCatalog();
     const materials = state.materials.filter(material => !material.archived).map(({id, name, unit}) => {
       const {price, issue} = materialCost(state, id);
       return {id, name, unit, price, issue};
     });
+    const recipients = users.filter(account => account.id!==user && canUseDevelopment(account)).map(({id,email}) => ({id,email}));
+    if (remote) return Response.json({...await cloudDocumentList(user),materials,recipients},{headers});
     const canvases = db.prepare(`SELECT c.id, a.owner=? AS owned, CASE WHEN a.owner=? THEN a.folder END AS folder, COALESCE(NULLIF(TRIM(json_extract(value, '$.title')), ''),
       (SELECT substr(trim(json_extract(block.value, '$.text')), 1, 80)
        FROM json_each(c.value, '$.blocks') AS block
@@ -75,10 +80,9 @@ export async function GET(req) {
       FROM canvases c JOIN document_access a USING(id) WHERE a.owner=? OR EXISTS(
         SELECT 1 FROM document_shares WHERE document=c.id AND recipient=?) ORDER BY c.updated_at DESC, c.id`).all(user,user,user,user);
     const folders = db.prepare('SELECT id,name FROM document_folders WHERE owner=? ORDER BY name').all(user);
-    const recipients = users.filter(account => account.id!==user && canUseDevelopment(account)).map(({id,email}) => ({id,email}));
     return Response.json({canvases, materials, folders, recipients}, {headers});
   } catch (error) { return recipeFailure(error, 'development-load'); }
-  finally { db?.close(); catalog?.close(); }
+  finally { db?.close(); }
 }
 
 export async function PUT(req) {
@@ -90,6 +94,11 @@ export async function PUT(req) {
     const {canvas, revision, folder = null} = await recipeBody(req, 1024000);
     const value = validateCanvas(canvas);
     if (!Number.isSafeInteger(revision) || revision < 0) throw new RecipeError('Versión del lienzo inválida.');
+    if (revision===0 && folder!==null && !canvasId(folder)) throw new RecipeError('Carpeta no encontrada.',404);
+    if (cloudEnabled()) {
+      await cloudSaveDocument(value,revision,folder,user);
+      return Response.json({revision:revision+1},{headers});
+    }
     db = openCanvases(users);
     if (revision > 0 && metadata(db,value.id,user).owner !== user) throw new RecipeError('Documento compartido en modo lectura.',403);
     if (revision === 0 && folder !== null) assertFolder(db,folder,user);
@@ -128,6 +137,24 @@ export async function POST(req) {
     const user = session.userId;
     if (!sameOrigin(req)) throw new RecipeError('Origen no autorizado.',403);
     const {action,id,name,folder,recipients,revision} = await recipeBody(req,12000);
+    if (!['folder','move','share','delete'].includes(action)) throw new RecipeError('Acción desconocida.');
+    if (action!=='folder' && !canvasId(id)) throw new RecipeError('Identificador inválido.');
+    if (action==='move' && folder!==null && !canvasId(folder)) throw new RecipeError('Carpeta no encontrada.',404);
+    if (action==='share' && (!Array.isArray(recipients) || recipients.length>100 || recipients.some(recipient=>
+      recipient===user || !users.some(account=>account.id===recipient && canUseDevelopment(account))))) {
+      throw new RecipeError('Selecciona cuentas con acceso a Desarrollo de Producto.');
+    }
+    if (cloudEnabled()) {
+      if (action==='folder') {
+        const title = typeof name==='string' && name.trim();
+        if (!title || title.length>80) throw new RecipeError('Escribe un nombre de hasta 80 caracteres.');
+        const created = {id:crypto.randomUUID(),name:title};
+        await cloudCreateFolder(user,created);
+        return Response.json({folder:created},{headers});
+      }
+      await cloudOrganizeDocument({action,id,folder,recipients,revision},user);
+      return Response.json({ok:true},{headers});
+    }
     db = openCanvases(users);
     if (action === 'folder') {
       const title = typeof name === 'string' && name.trim();
@@ -143,10 +170,6 @@ export async function POST(req) {
       if (folder !== null) assertFolder(db,folder,user);
       db.prepare('UPDATE document_access SET folder=? WHERE id=? AND owner=?').run(folder,id,user);
     } else if (action === 'share' || action === 'delete') {
-      if (action === 'share' && (!Array.isArray(recipients) || recipients.length>100 || recipients.some(recipient =>
-        recipient===user || !users.some(account => account.id===recipient && canUseDevelopment(account))))) {
-        throw new RecipeError('Selecciona cuentas con acceso a Desarrollo de Producto.');
-      }
       db.exec('BEGIN IMMEDIATE');
       try {
         if (action === 'delete') {
