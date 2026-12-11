@@ -4,7 +4,7 @@ import {useState} from 'react';
 import Image from 'next/image';
 import {PHOTO_MAX_BYTES} from '../../lib/recipe-photo.mjs';
 
-async function compressPhoto(file){
+export async function compressPhoto(file){
  if(!['image/jpeg','image/png','image/webp'].includes(file.type))throw Error('Elige una foto JPG, PNG o WebP.');
  if(file.size>20*1024*1024)throw Error('Elige una foto original de hasta 20 MB.');
  const bitmap=await createImageBitmap(file);

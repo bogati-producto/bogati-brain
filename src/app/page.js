@@ -14,6 +14,7 @@ export default function Home(){
  const [section,setSection]=useState('recipes');
  const [session,setSession]=useState(null);
  const role=session?.role;
+ const canDevelop=process.env.NODE_ENV==='development'&&session?.development===true;
  const canEditHoreca=session?.horeca==='edit';
  const canUseHoreca=canEditHoreca||session?.horeca==='basic';
  const canUseConvenios=Boolean(session?.convenios&&session.convenios!=='none');
@@ -29,7 +30,7 @@ export default function Home(){
  function updateAccountPermissions(users){
   setSession(current=>{
    const own=users?.find(user=>user.email===current?.email);
-   return own?{...current,canChangePassword:own.canChangePassword,horeca:own.horeca,...(current.convenios?{convenios:own.convenios||'none',pdvId:own.pdvId}: {})}:current;
+   return own?{...current,development:own.development,canChangePassword:own.canChangePassword,horeca:own.horeca,...(current.convenios?{convenios:own.convenios||'none',pdvId:own.pdvId}: {})}:current;
   });
  }
  const [navCollapsed,setNavCollapsed]=useState(false);
@@ -53,7 +54,7 @@ export default function Home(){
  <div className="nav-logo"><Image src="/bogati-logo-login.png" alt="Bogati" width={3958} height={3217} sizes="100px"/></div>
  <button className="nav-collapse-toggle" aria-label={navCollapsed?'Expandir menú':'Contraer menú'} title={navCollapsed?'Expandir menú':'Contraer menú'} aria-expanded={!navCollapsed} onClick={()=>setNavCollapsed(v=>!v)}>{navCollapsed?<PanelLeftOpen size={20}/>:<PanelLeftClose size={20}/>}<span className="nav-label">Contraer menú</span></button>
  <div className="product-navigation"><button title="Producto" aria-label="Producto" className={section==='recipes'?'active':''} aria-expanded={productOpen} aria-controls="product-submenu" onClick={()=>{setProductOpen(section==='recipes'?!productOpen:true);setSettingsOpen(false);setHorecaOpen(false);setSection('recipes');}}><Package size={20}/><span className="nav-label">Producto</span><ChevronDown size={15} className={productOpen?'submenu-chevron open':'submenu-chevron'}/></button>
- {productOpen&&<div id="product-submenu" className="product-submenu">{[['materials','Materia Prima',Boxes],['recipes','Recetas',BookOpen],['reports','Reportería',ChartNoAxesCombined],['development','Desarrollo de Producto',FlaskConical]].filter(([id])=>role==='admin'||id==='recipes').map(([id,label,Icon])=><button key={id} title={label} aria-label={label} aria-current={section==='recipes'&&productView===id?'page':undefined} onClick={()=>{setProductView(id);setSection('recipes');}}><Icon size={18}/><span className="nav-label">{label}</span></button>)}</div>}
+ {productOpen&&<div id="product-submenu" className="product-submenu">{[['materials','Materia Prima',Boxes],['recipes','Recetas',BookOpen],['reports','Reportería',ChartNoAxesCombined],['development','Desarrollo de Producto',FlaskConical]].filter(([id])=>id==='development'&&process.env.NODE_ENV==='development'?canDevelop:role==='admin'||id==='recipes').map(([id,label,Icon])=><button key={id} title={label} aria-label={label} aria-current={section==='recipes'&&productView===id?'page':undefined} onClick={()=>{setProductView(id);setSection('recipes');}}><Icon size={18}/><span className="nav-label">{label}</span></button>)}</div>}
  </div>
  {canUseHoreca&&<div className="product-navigation">
   <button type="button" title="Horeca" aria-label="Horeca" aria-expanded={horecaOpen} aria-controls="horeca-submenu" className={section==='horeca'&&horecaView!=='config'?'active':''} onClick={()=>{
@@ -95,7 +96,7 @@ export default function Home(){
   </div>}
  </div>}
  <button onClick={logout} title="Cerrar sesión" aria-label="Cerrar sesión"><LogOut size={20}/><span className="nav-label">Cerrar sesión</span></button><span className="nav-foot">BOGATI</span></nav>
- <div className="app-panel">{section==='access'&&role==='admin'?<AccessSettings onLogout={logout} onUsersChange={updateAccountPermissions}/>:section==='password'&&session?.canChangePassword?<AccountPassword onLogout={logout}/>:section==='horeca'&&canUseHoreca?<HorecaSection view={horecaView} request={horecaRequest} onViewChange={setHorecaView}/>:section==='convenios-simulator'&&canSimulate?<PromotionSimulator/>:inConvenios&&canUseConvenios?<ConveniosWorkspace permission={session.convenios} actor={session.actor}/>:<ProductSection section={role==='viewer'?'recipes':productView} setSection={setProductView}/>}</div>
+ <div className="app-panel">{section==='access'&&role==='admin'?<AccessSettings onLogout={logout} onUsersChange={updateAccountPermissions}/>:section==='password'&&session?.canChangePassword?<AccountPassword onLogout={logout}/>:section==='horeca'&&canUseHoreca?<HorecaSection view={horecaView} request={horecaRequest} onViewChange={setHorecaView}/>:section==='convenios-simulator'&&canSimulate?<PromotionSimulator/>:inConvenios&&canUseConvenios?<ConveniosWorkspace permission={session.convenios} actor={session.actor}/>:<ProductSection section={productView==='development'&&process.env.NODE_ENV==='development'?(canDevelop?'development':'recipes'):role==='viewer'?'recipes':productView} setSection={setProductView}/>}</div>
  </>}
  </div>;
 }

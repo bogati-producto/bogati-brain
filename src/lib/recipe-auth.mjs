@@ -1,6 +1,7 @@
 import {readFileSync,writeFileSync,renameSync} from 'node:fs';
 import {scryptSync,timingSafeEqual,createHmac,randomBytes} from 'node:crypto';
 import {RecipeError} from './recipe-errors.mjs';
+import {canUseDevelopment} from './development-access.mjs';
 const attempts=new Map(),file=()=>process.env.RECIPE_ACCESS_FILE||'.local-data/recipe-access.json';
 export const horecaPermission=value=>value==='basic'||value==='edit'?value:'none';
 export function accessConfig(){try{return JSON.parse(readFileSync(/* turbopackIgnore: true */ file(),'utf8'));}catch{return null;}}
@@ -27,7 +28,7 @@ export function recipeSession(req,c=accessConfig()){
   if(!s.userId)return s;
   const user=c.users?.find(u=>u.id===s.userId);
   if(!user||user.role!==s.role||user.credentialVersion!==s.credentialVersion)return null;
-  return {...s,actor:user.email,email:user.email,canChangePassword:user.canChangePassword===true,horeca:horecaPermission(user.horeca),convenios:user.convenios,pdvId:user.pdvId};
+  return {...s,actor:user.email,email:user.email,canChangePassword:user.canChangePassword===true,horeca:horecaPermission(user.horeca),convenios:user.convenios,pdvId:user.pdvId,development:canUseDevelopment(user)};
  }catch{return null;}
 }
 export const recipeEditor=(req,c=accessConfig())=>{const s=recipeSession(req,c);return s?.role==='admin'?s.actor:null;};

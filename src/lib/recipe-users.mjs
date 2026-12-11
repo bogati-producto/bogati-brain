@@ -3,6 +3,7 @@ import {horecaPermission,matchesPassword,passwordRecord,recipeSession} from './r
 import {RecipeError} from './recipe-errors.mjs';
 import {managesRecipeExports} from './recipe-export-access.mjs';
 import {convenioAccountFields,convenioIdentity,conveniosEnabled} from './convenio-directory.mjs';
+import {canUseDevelopment} from './development-access.mjs';
 
 export const accountEmail=value=>typeof value==='string'?value.trim().toLowerCase():'';
 const roles=new Set(['admin','viewer']);
@@ -16,7 +17,7 @@ export function publicUsers(access){
  return (access.users||[]).map(user=>{
   const {id,email,phone,role,canChangePassword,horeca}=user;
   const convenio=convenioIdentity(user);
-  return {id,email,phone,role,canChangePassword,canExportRecipes:user.canExportRecipes===true,horeca:horecaPermission(horeca),...(conveniosEnabled()&&convenio.convenios!=='none'?convenio:{})};
+  return {id,email,phone,role,canChangePassword,...(canUseDevelopment(user)?{development:true}:{}),canExportRecipes:user.canExportRecipes===true,horeca:horecaPermission(horeca),...(conveniosEnabled()&&convenio.convenios!=='none'?convenio:{})};
  });
 }
 
@@ -39,6 +40,11 @@ export function changeRecipeUsers(access,body,request,directory){
   return {...access,users:users.map(user=>user.id===current.id?{...user,...credentials(body.password)}:user)};
  }
  assert(session.role==='admin','Solo Edición puede administrar usuarios.',403);
+ const developmentPermission=body.development===undefined?{}:{development:body.development};
+ if(body.development!==undefined){
+  assert(managesRecipeExports(session),'Solo Coordinación de Producto administra el acceso a Desarrollo de Producto.',403);
+  assert(typeof body.development==='boolean','Revisa el permiso de Desarrollo de Producto.');
+ }
  if(body.canExportRecipes!==undefined){
   assert(managesRecipeExports(session),'Solo la cuenta de Producto puede autorizar descargas de recetas.',403);
   assert(typeof body.canExportRecipes==='boolean','Revisa el permiso de exportación.');
@@ -52,7 +58,7 @@ export function changeRecipeUsers(access,body,request,directory){
   assert(validPassword(body.password),'Usa una contraseña de 8 a 200 caracteres.');
   assert(!users.some(user=>user.email===email),'Ya existe un usuario con ese correo.',409);
   const convenio=convenioAccountFields(body,directory);
-  return {...access,users:[...users,{id:randomUUID(),email,phone:body.phone.trim(),role:body.role,canChangePassword:body.canChangePassword,horeca:horecaPermission(body.horeca),...convenio,...exportPermission,...credentials(body.password)}]};
+  return {...access,users:[...users,{id:randomUUID(),email,phone:body.phone.trim(),role:body.role,canChangePassword:body.canChangePassword,horeca:horecaPermission(body.horeca),...convenio,...exportPermission,...developmentPermission,...credentials(body.password)}]};
  }
  const current=users.find(user=>user.id===body.id);
  assert(current,'Usuario no encontrado.',404);
@@ -62,7 +68,7 @@ export function changeRecipeUsers(access,body,request,directory){
   assert(roles.has(body.role)&&typeof body.canChangePassword==='boolean','Revisa el rol y el permiso de contraseña.');
   assert(current.id!==session.userId||body.role===session.role,'Pide a otro editor que cambie tu rol.',409);
   changes={phone:body.phone.trim(),role:body.role,canChangePassword:body.canChangePassword,horeca:body.horeca??horecaPermission(current.horeca),...convenioAccountFields(body,directory)};
-  Object.assign(changes,exportPermission);
+  Object.assign(changes,exportPermission,developmentPermission);
   if(current.role!==body.role)changes.credentialVersion=randomUUID();
  }else if(body.action==='resetUserPassword'){
   assert(validPassword(body.password),'Usa una contraseña de 8 a 200 caracteres.');
