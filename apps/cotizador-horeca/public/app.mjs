@@ -8,7 +8,10 @@ const withPackaging=config=>({...config,packagings:packagingOptions(config)});
 let draft;try{draft=JSON.parse(localStorage.getItem('bogati-draft-v1'));}catch{}
 let catalogue={allFlavors:true,flavors:[],presentation:'all',rangeMode:'all',rangeId:'',logistics:'none',city:'',validity:15,seller:'',contact:''};try{const saved=JSON.parse(localStorage.getItem('bogati-catalog-v1'));if(saved&&Array.isArray(saved.flavors))catalogue={...catalogue,...saved};}catch{}
 function saveCatalog(){try{localStorage.setItem('bogati-catalog-v1',JSON.stringify(catalogue));}catch{toast('No se pudo conservar la selección de la lista.');}}
-function showCatalog(){ $('#content').innerHTML=renderCatalog(cfg,catalogue); }
+function showCatalog(){
+ $('#content').innerHTML=renderCatalog(cfg,catalogue);
+ if(crmEnabled)$('[data-action="catalog-preview"]').textContent='Asociar contacto y generar PDF';
+}
 const newDraft=()=>({items:[{flavor:cfg.flavors[0].id,presentation:cfg.presentations.find(x=>x.liters===5)?.id||cfg.presentations[0].id,qty:1}],city:cfg.cities[0].id,logistics:'none',anonymous:false,client:'',taxId:'',seller:'',contact:'',validity:cfg.validity,payment:cfg.payment,notes:''});
 function toast(message){$('#toast').textContent=message;$('#toast').style.display='block';clearTimeout(toast.timer);toast.timer=setTimeout(()=>$('#toast').style.display='none',4500);}
 async function api(url,method='GET',data){const res=await fetch('./api/'+url,{method,headers:{'Content-Type':'application/json'},...(data?{body:JSON.stringify(data)}:{})});const json=await res.json().catch(()=>null);if(!res.ok||!json){const e=Error((json?.error||'No se pudo comunicar con el cotizador.')+(json?.requestId?` Código: ${json.requestId}`:''));e.status=res.status;throw e;}return json;}
@@ -22,6 +25,107 @@ const viewIcons={quote:'plus',catalog:'quote',history:'history',config:'settings
 const query=new URLSearchParams(window.location.search);
 const parentOrigin=embeddedParentOrigin();
 let requestedView=query.get('view'),navigating=false;
+let crmEnabled=false, commercialSelection=null, crmContacts=[], crmContactsError='';
+const commercialSelectionKey='bogati-horeca-commercial-selection';
+async function crmRequest(action,view){
+ const url='/api/recipes/horeca-crm'+(view?'?view='+view:'');
+ const response=await fetch(url,action?{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(action)}:{cache:'no-store'});
+ const data=await response.json();
+ if(!response.ok)throw Error(data.error||'No se pudo guardar en el CRM.');
+ return data;
+}
+async function loadCrmContacts(){
+ try{
+  const {contacts}=await crmRequest(null,'quoteContacts');
+  crmContacts=contacts.slice().sort((a,b)=>a.name.localeCompare(b.name,'es'));
+  crmContactsError='';
+ }catch(error){crmContactsError=error.message;}
+}
+const contactLabel=row=>[row.name,row.company,row.email||row.phone].filter(Boolean).join(' · ');
+async function commercialDialog(documentType,selectedContactId){
+ const catalog=documentType==='catalog';
+ const newContact=documentType==='contact';
+ const {contacts,deals}=await crmRequest(null,catalog?undefined:'quoteContacts');
+ const fixedContact=contacts.find(row=>row.id===selectedContactId);
+ if(selectedContactId&&!fixedContact)throw Error('El contacto seleccionado ya no está disponible. Actualiza la lista de contactos.');
+ const needsDeal=!catalog&&!newContact;
+ const flowId=crypto.randomUUID();
+ const dialog=document.createElement('dialog');
+ dialog.className='leave-dialog';
+ dialog.setAttribute('aria-labelledby','commercial-title');
+ dialog.innerHTML=`<form class="card-body commercial-form">
+  <h2 id="commercial-title">${catalog?'¿Para qué contacto es la lista?':newContact?'Crear contacto potencial':'Vincular cotización al CRM'}</h2>
+  ${fixedContact?`<p><strong>Cliente</strong> · ${esc(contactLabel(fixedContact))}</p><input type="hidden" name="contactId" value="${esc(fixedContact.id)}">`:
+    newContact?'<input type="hidden" name="contactId" value="new">':`<label>Contacto<select name="contactId" required><option value="">Seleccionar contacto</option>
+    ${options(contacts,commercialSelection?.contactId,contactLabel)}
+    <option value="new">Crear contacto potencial</option></select></label>`}
+  <div class="form-grid" data-new-contact hidden>
+    <label>Nombre<input name="name" maxlength="200"></label>
+    <label>Empresa<input name="company" maxlength="200"></label>
+    <label>Correo<input name="email" type="email" maxlength="254"></label>
+    <label>Celular<input name="phone" type="tel" maxlength="40"></label>
+  </div>
+  ${!needsDeal?'':`<label>Negociación<select name="dealId" required disabled></select></label>
+  <label data-deal-title hidden>Nombre de la negociación<input name="title" maxlength="200" value="Cotización Horeca" disabled></label>`}
+  <p class="error-box" role="alert" hidden></p>
+  <div class="leave-actions"><button type="button" class="btn" data-cancel>Cancelar</button><button class="btn primary">${catalog?'Asociar y continuar':newContact?'Crear y seleccionar':'Vincular y emitir'}</button></div>
+ </form>`;
+ const form=dialog.querySelector('form');
+ const {contactId,dealId,title}=form.elements;
+ function updateDeal(){
+  const creating=dealId.value==='new';
+  title.closest('label').hidden=!creating;
+  title.disabled=!creating;
+  title.required=creating;
+ }
+ function updateContact(preferredDeal){
+  const creating=contactId.value==='new';
+  form.querySelector('[data-new-contact]').hidden=!creating;
+  for(const field of ['name','company','email','phone'])form.elements[field].disabled=!creating;
+  form.elements.name.required=creating;
+  if(!needsDeal)return;
+  const available=deals.filter(row=>row.contactId===contactId.value&&!['Ganado','Perdido'].includes(row.stage));
+  dealId.disabled=!contactId.value;
+  dealId.innerHTML=available.length?`<option value="">Seleccionar negociación</option>${options(available,preferredDeal||(available.length===1?available[0].id:null),row=>row.title+' · '+row.stage)}<option value="new">Crear negociación</option>`:'<option value="new">Crear negociación</option>';
+  updateDeal();
+ }
+ updateContact(commercialSelection?.dealId);
+ contactId.addEventListener('change',()=>updateContact());
+ dealId?.addEventListener('change',updateDeal);
+ document.body.appendChild(dialog);
+ try{
+  return await new Promise(resolve=>{
+   let saving=false;
+   dialog.addEventListener('cancel',event=>{event.preventDefault();if(!saving)resolve(null);});
+   form.querySelector('[data-cancel]').addEventListener('click',()=>{if(!saving)resolve(null);});
+   form.addEventListener('submit',async event=>{
+    event.preventDefault();
+    if(saving)return;
+    saving=true;
+    const submit=form.querySelector('[type="submit"], .btn.primary');
+    const errorBox=form.querySelector('[role="alert"]');
+    const fields=Object.fromEntries(new FormData(form));
+    submit.disabled=true;
+    errorBox.hidden=true;
+    try{
+     const data=await crmRequest({type:catalog?'priceList':newContact?'commercialContact':'commercialDeal',flowId,contactId:fields.contactId==='new'?null:fields.contactId,
+      dealId:fields.dealId==='new'?null:fields.dealId,title:fields.title,
+      contact:{name:fields.name,company:fields.company,email:fields.email,phone:fields.phone}});
+     const deal=data.deals.find(row=>row.id===data.id);
+     const contact=data.contacts.find(row=>row.id===(needsDeal?deal?.contactId:data.id));
+     if(!contact)throw Error('El contacto ya no está disponible.');
+     commercialSelection={contactId:contact.id,dealId:deal?.id};
+     try{sessionStorage.setItem(commercialSelectionKey,JSON.stringify(commercialSelection));}catch{}
+     resolve({deal,contact});
+    }catch(error){
+     errorBox.textContent=error.message;
+     errorBox.hidden=false;
+    }finally{saving=false;submit.disabled=false;}
+   });
+   dialog.showModal();
+  });
+ }finally{dialog.close();dialog.remove();}
+}
 function embeddedParentOrigin(){
  if(window.parent===window||query.get('embedded')!=='1')return null;
  try{
@@ -46,6 +150,7 @@ async function selectView(view){
  navigating=true;
  try{
   if(dirty&&view!=='config'&&!(await leaveConfig()))return;
+  if(crmEnabled&&view==='quote')await loadCrmContacts();
   tab=view;
   shell();
   window.scrollTo(0,0);
@@ -102,7 +207,7 @@ function packagingDocument(result){
  <td class="right">${money(pack.unit)}</td><td class="right">${money(pack.net)}</td><td class="right">${money(pack.gross)}</td>
  </tr>`).join('');
 }
-function renderQuote(){const {value:r,error}=result();$('#content').innerHTML=header('','Nueva cotización','',`<button class="btn light" data-action="new">${icon('plus')} Nuevo pedido</button>`)+`<div class="quote-layout"><div class="stack"><section class="card">${cardHeader('01','Helados del pedido',`<span class="badge">Precios con IVA · ${cfg.iva}%</span>`)}<div class="card-body"><div class="product-head"><span>Sabor</span><span>Presentación</span><span>Baldes</span><span class="right">Subtotal final</span><span></span></div>${draft.items.map((it,i)=>`<div class="product-row"><select aria-label="Sabor ${i+1}" data-item="${i}" data-prop="flavor">${!cfg.flavors.some(x=>x.id===it.flavor)?'<option value="">Selecciona un sabor</option>':''}${flavors(it.flavor)}</select><select aria-label="Presentación ${i+1}" data-item="${i}" data-prop="presentation">${!cfg.presentations.some(x=>x.id===it.presentation)?'<option value="">Selecciona litros</option>':''}${options(cfg.presentations,it.presentation,x=>liters(x.liters)+' L')}</select><input aria-label="Cantidad de baldes ${i+1}" type="number" min="1" max="10000" step="1" value="${esc(it.qty)}" data-item="${i}" data-prop="qty"><div class="row-amount">${r?money(r.rows[i].gross):'—'}<small>${r?liters(r.rows[i].volume)+' L':''}</small></div><button class="remove" aria-label="Eliminar sabor ${i+1}" data-action="remove-item" data-index="${i}">×</button></div>`).join('')}<button class="add-row" data-action="add-item" ${nextFlavor()?'': 'disabled'}>${nextFlavor()?'+ Agregar otro sabor':'Todos los sabores agregados'}</button><div class="volume-strip"><span>Total del pedido <strong>${r?liters(r.volume):'—'} litros</strong></span><span>${r?.range?'Rango automático · <strong>'+esc(r.range)+'</strong>':'Mínimo de pedido · 20 L'}</span></div>${error?`<div class="error-box">${esc(error)}</div>`:''}</div></section><section class="card">${cardHeader('02','Entrega y logística',`<label class="switch"><input type="checkbox" id="include-logistics" ${draft.logistics!=='none'?'checked':''}>Incluir logística</label>`)}<div class="card-body">${draft.logistics==='none'?`<div class="mini-row"><span>Logística desactivada</span><b>Sin cargo en el pedido</b></div>`:`<div class="form-grid"><div><label for="city">Ciudad de entrega</label><select id="city" data-draft="city">${options(cfg.cities,draft.city,x=>x.name)}</select></div><div><label>Flete de la ciudad · con IVA</label><input aria-label="Flete configurado" value="${money(r?.freightBase||0)}" readonly></div></div><div class="segmented" aria-label="Cómo cobrar la logística"><button data-mode="fixed" class="${draft.logistics==='fixed'?'selected':''}">Flete fijo separado</button><button data-mode="spread" class="${draft.logistics==='spread'?'selected':''}">Prorratear por litro</button></div><div class="explanation">${draft.logistics==='fixed'?`<b>Un solo flete para todo el pedido.</b><br>Se presenta separado de los helados en la cotización.`:r?.range?`<b>${money(r.freightBase)} ÷ ${liters(r.rangeMin)} L = ${money(r.rate*100)} por litro, con IVA.</b><br>Se usa el mínimo del rango ${esc(r.range)}. Para ${liters(r.volume)} L se incorporan <b>${money(r.freight)}</b> en los productos.`:'Agrega al menos 20 L para calcular el prorrateo.'}</div>`}${packagingControls()}</div></section><section class="card">${cardHeader('03','Datos de la cotización',`<label class="switch"><input type="checkbox" data-draft="anonymous" ${draft.anonymous?'checked':''}>Sin datos del cliente</label>`)}<div class="card-body"><div class="form-grid">${draft.anonymous?'':`<div><label for="client">Cliente / razón social</label><input id="client" data-draft="client" value="${esc(draft.client)}" placeholder="Nombre del cliente" maxlength="200"></div><div><label for="taxId">RUC / cédula</label><input id="taxId" data-draft="taxId" value="${esc(draft.taxId)}" placeholder="Opcional" maxlength="30"></div>`}<div><label for="seller">Atendido por</label><input id="seller" data-draft="seller" value="${esc(draft.seller)}" placeholder="Nombre del vendedor" maxlength="100"></div><div><label for="contact">Contacto comercial</label><input id="contact" data-draft="contact" value="${esc(draft.contact)}" placeholder="WhatsApp o correo" maxlength="200"></div><div><label for="validity">Vigencia · días</label><input id="validity" data-draft="validity" type="number" min="1" max="365" value="${esc(draft.validity)}"></div><div><label for="payment">Condiciones de pago</label><input id="payment" data-draft="payment" value="${esc(draft.payment)}" maxlength="1000"></div><div class="span2"><label for="notes">Observaciones / condiciones de entrega</label><textarea id="notes" data-draft="notes" placeholder="Información adicional para el cliente" maxlength="2000">${esc(draft.notes)}</textarea></div></div></div></section></div><aside class="card summary">${cardHeader('✓','Resumen del pedido')}<div class="card-body"><div class="mini-row"><span>Volumen total</span><b>${r?liters(r.volume):'—'} L</b></div><div class="mini-row"><span>Rango aplicado</span><b>${esc(r?.range||'Desde 20 L')}</b></div><div class="mini-row"><span>Entrega</span><b>${draft.logistics==='none'?'Sin cargo de envío':esc(r?.city||'—')}</b></div><hr class="sep"><div class="mini-row"><span>Helados sin IVA</span><b>${money(r?.productNet||0)}</b></div><div class="mini-row"><span>Logística sin IVA</span><b>${money(r?.freightNet||0)}</b></div>${r?.packaging.length?`<div class="mini-row"><span>Tachos sin IVA</span><b>${money(r.packagingNet)}</b></div>`:''}<hr class="sep"><div class="mini-row"><span>Subtotal sin IVA</span><b>${money(r?.net||0)}</b></div><div class="mini-row"><span>IVA ${cfg.iva}%</span><b>${money(r?.tax||0)}</b></div><div class="total"><div class="mini-row"><span>Total con IVA</span><span>USD</span></div><strong>${money(r?.total||0)}</strong><small>${draft.logistics==='spread'?'Logística incorporada en los productos':draft.logistics==='fixed'?'Incluye un flete por pedido':'Sin logística'}</small></div>${r&&!r.valid?'<div class="warning">El pedido mínimo es de <b>20 L</b>. Agrega '+liters(Math.max(0,20-r.volume))+' L para emitir.</div>':''}<button class="btn primary full" data-action="issue" ${!r?.valid||busy?'disabled':''}>${icon('print')}${busy?'Guardando…':'Emitir y generar PDF'}</button><button class="btn full" style="margin-top:9px" data-action="preview" ${!r||!draft.items.length?'disabled':''}>${icon('eye')} Vista previa</button><p class="summary-note">Al emitir se guarda una copia con los precios actuales.<br>Luego puedes imprimir o guardar como PDF.</p><hr class="sep"><div class="saved">${icon('check')} Borrador conservado en este navegador</div></div></aside></div>`;}
+function renderQuote(){const {value:r,error}=result();$('#content').innerHTML=header('','Nueva cotización','',`<button class="btn light" data-action="new">${icon('plus')} Nuevo pedido</button>`)+`<div class="quote-layout"><div class="stack"><section class="card">${cardHeader('01','Helados del pedido',`<span class="badge">Precios con IVA · ${cfg.iva}%</span>`)}<div class="card-body"><div class="product-head"><span>Sabor</span><span>Presentación</span><span>Baldes</span><span class="right">Subtotal final</span><span></span></div>${draft.items.map((it,i)=>`<div class="product-row"><select aria-label="Sabor ${i+1}" data-item="${i}" data-prop="flavor">${!cfg.flavors.some(x=>x.id===it.flavor)?'<option value="">Selecciona un sabor</option>':''}${flavors(it.flavor)}</select><select aria-label="Presentación ${i+1}" data-item="${i}" data-prop="presentation">${!cfg.presentations.some(x=>x.id===it.presentation)?'<option value="">Selecciona litros</option>':''}${options(cfg.presentations,it.presentation,x=>liters(x.liters)+' L')}</select><input aria-label="Cantidad de baldes ${i+1}" type="number" min="1" max="10000" step="1" value="${esc(it.qty)}" data-item="${i}" data-prop="qty"><div class="row-amount">${r?money(r.rows[i].gross):'—'}<small>${r?liters(r.rows[i].volume)+' L':''}</small></div><button class="remove" aria-label="Eliminar sabor ${i+1}" data-action="remove-item" data-index="${i}">×</button></div>`).join('')}<button class="add-row" data-action="add-item" ${nextFlavor()?'': 'disabled'}>${nextFlavor()?'+ Agregar otro sabor':'Todos los sabores agregados'}</button><div class="volume-strip"><span>Total del pedido <strong>${r?liters(r.volume):'—'} litros</strong></span><span>${r?.range?'Rango automático · <strong>'+esc(r.range)+'</strong>':'Mínimo de pedido · 20 L'}</span></div>${error?`<div class="error-box">${esc(error)}</div>`:''}</div></section><section class="card">${cardHeader('02','Entrega y logística',`<label class="switch"><input type="checkbox" id="include-logistics" ${draft.logistics!=='none'?'checked':''}>Incluir logística</label>`)}<div class="card-body">${draft.logistics==='none'?`<div class="mini-row"><span>Logística desactivada</span><b>Sin cargo en el pedido</b></div>`:`<div class="form-grid"><div><label for="city">Ciudad de entrega</label><select id="city" data-draft="city">${options(cfg.cities,draft.city,x=>x.name)}</select></div><div><label>Flete de la ciudad · con IVA</label><input aria-label="Flete configurado" value="${money(r?.freightBase||0)}" readonly></div></div><div class="segmented" aria-label="Cómo cobrar la logística"><button data-mode="fixed" class="${draft.logistics==='fixed'?'selected':''}">Flete fijo separado</button><button data-mode="spread" class="${draft.logistics==='spread'?'selected':''}">Prorratear por litro</button></div><div class="explanation">${draft.logistics==='fixed'?`<b>Un solo flete para todo el pedido.</b><br>Se presenta separado de los helados en la cotización.`:r?.range?`<b>${money(r.freightBase)} ÷ ${liters(r.rangeMin)} L = ${money(r.rate*100)} por litro, con IVA.</b><br>Se usa el mínimo del rango ${esc(r.range)}. Para ${liters(r.volume)} L se incorporan <b>${money(r.freight)}</b> en los productos.`:'Agrega al menos 20 L para calcular el prorrateo.'}</div>`}${packagingControls()}</div></section><section class="card">${cardHeader('03','Datos de la cotización',`<label class="switch"><input type="checkbox" data-draft="anonymous" ${draft.anonymous?'checked':''}>Sin datos del cliente</label>`)}<div class="card-body"><div class="form-grid">${quoteClientField()}${draft.anonymous?'':`<div><label for="taxId">RUC / cédula</label><input id="taxId" data-draft="taxId" value="${esc(draft.taxId)}" placeholder="Opcional" maxlength="30"></div>`}<div><label for="seller">Atendido por</label><input id="seller" data-draft="seller" value="${esc(draft.seller)}" placeholder="Nombre del vendedor" maxlength="100"></div><div><label for="contact">Contacto comercial</label><input id="contact" data-draft="contact" value="${esc(draft.contact)}" placeholder="WhatsApp o correo" maxlength="200"></div><div><label for="validity">Vigencia · días</label><input id="validity" data-draft="validity" type="number" min="1" max="365" value="${esc(draft.validity)}"></div><div><label for="payment">Condiciones de pago</label><input id="payment" data-draft="payment" value="${esc(draft.payment)}" maxlength="1000"></div><div class="span2"><label for="notes">Observaciones / condiciones de entrega</label><textarea id="notes" data-draft="notes" placeholder="Información adicional para el cliente" maxlength="2000">${esc(draft.notes)}</textarea></div></div></div></section></div><aside class="card summary">${cardHeader('✓','Resumen del pedido')}<div class="card-body"><div class="mini-row"><span>Volumen total</span><b>${r?liters(r.volume):'—'} L</b></div><div class="mini-row"><span>Rango aplicado</span><b>${esc(r?.range||'Desde 20 L')}</b></div><div class="mini-row"><span>Entrega</span><b>${draft.logistics==='none'?'Sin cargo de envío':esc(r?.city||'—')}</b></div><hr class="sep"><div class="mini-row"><span>Helados sin IVA</span><b>${money(r?.productNet||0)}</b></div><div class="mini-row"><span>Logística sin IVA</span><b>${money(r?.freightNet||0)}</b></div>${r?.packaging.length?`<div class="mini-row"><span>Tachos sin IVA</span><b>${money(r.packagingNet)}</b></div>`:''}<hr class="sep"><div class="mini-row"><span>Subtotal sin IVA</span><b>${money(r?.net||0)}</b></div><div class="mini-row"><span>IVA ${cfg.iva}%</span><b>${money(r?.tax||0)}</b></div><div class="total"><div class="mini-row"><span>Total con IVA</span><span>USD</span></div><strong>${money(r?.total||0)}</strong><small>${draft.logistics==='spread'?'Logística incorporada en los productos':draft.logistics==='fixed'?'Incluye un flete por pedido':'Sin logística'}</small></div>${r&&!r.valid?'<div class="warning">El pedido mínimo es de <b>20 L</b>. Agrega '+liters(Math.max(0,20-r.volume))+' L para emitir.</div>':''}<button class="btn primary full" data-action="issue" ${!r?.valid||busy?'disabled':''}>${icon('print')}${busy?'Guardando…':'Emitir y generar PDF'}</button><button class="btn full" style="margin-top:9px" data-action="preview" ${!r||!draft.items.length?'disabled':''}>${icon('eye')} Vista previa</button><p class="summary-note">Al emitir se guarda una copia con los precios actuales.<br>Luego puedes imprimir o guardar como PDF.</p><hr class="sep"><div class="saved">${icon('check')} Borrador conservado en este navegador</div></div></aside></div>`;}
 const sectionNames={categories:'Categorías y precios',flavors:'Sabores',presentations:'Presentaciones',packagings:'Tachos y envases',cities:'Ciudades y fletes',ranges:'Rangos de volumen',general:'General'};
 function renderConfig(){const c=editable;let body='';
  if(cfgTab==='packagings')body=packagingConfig(c);
@@ -119,7 +224,71 @@ function customerVolumeNote(r){
  return '<div class="volume-offer"><b>Más litros, mejor precio.</b><div class="muted">Tu tarifa se determina por el volumen total de todos los sabores.'+(r.packagingMode==='spread'&&r.packaging?.length?' Estas tarifas corresponden al helado con entrega, antes del cargo de envases.':'')+'</div>'+prices.map(p=>'<div class="volume-price"><span>'+esc(p.category)+'</span><span>Ahora: <b>'+money(p.gross)+'/L</b> con IVA</span>'+(r.nextRangeMin&&p.nextGross<p.gross?'<span>Desde '+liters(r.nextRangeMin)+' L: <b>'+money(p.nextGross)+'/L</b> con IVA</span>':'<span>Mejor rango de volumen disponible</span>')+'</div>').join('')+'</div>';
 }
 function preview(q,isDraft=false){previewQuote=q;const r=q.result,d=q.details;const expires=new Date(q.createdAt);expires.setUTCDate(expires.getUTCDate()+d.validity);$('#preview-body').innerHTML=`<div class="preview-toolbar"><div><b>${isDraft?'Vista previa · borrador':esc(q.number)}</b><div class="preview-help">Elige «Guardar como PDF» en el diálogo de impresión.</div></div><div style="display:flex;gap:8px"><button class="btn" data-action="close-preview">Cerrar</button><button class="btn primary" data-action="print" ${isDraft?'disabled':''}>${icon('print')} Imprimir / Guardar PDF</button></div></div><article class="paper"><div class="paper-header"><div><div class="paper-brand"><img src="./bogati-logo.png" alt="Bogati" width="115" height="94"></div><div class="eyebrow" style="font-size:8px;letter-spacing:2px;margin-top:5px">HELADOS DE PAILA · HORECA</div></div><div class="right"><h2>Cotización</h2><div class="muted">${isDraft?'BORRADOR · SIN EMITIR':esc(q.number)}</div></div></div><div class="paper-meta"><div><b>${esc(q.business)}</b><br>${!d.anonymous&&d.client?`Cliente: ${esc(d.client)}<br>`:''}${!d.anonymous&&d.taxId?`RUC / cédula: ${esc(d.taxId)}<br>`:''}${r.mode!=='none'?'Entrega: '+esc(r.city)+'<br>':''}Volumen: ${liters(r.volume)} L · Rango: ${esc(r.range||'Sin mínimo')}</div><div class="right">Fecha: ${date(q.createdAt)}<br>Válida hasta: ${date(expires)}<br>Moneda: USD<br>${r.mode==='spread'?'Tarifa por volumen':''}</div></div><table><thead><tr><th>Sabor / categoría</th><th class="right">Present.</th><th class="right">Cant.</th><th class="right">Precio / L<br>sin / con IVA</th><th class="right">Balde<br>con IVA</th><th class="right">Subtotal sin IVA</th><th class="right">Subtotal con IVA</th></tr></thead><tbody>${r.rows.map(x=>`<tr><td><b>${esc(x.flavor)}</b><br><span style="color:#8b827b">${esc(x.category)}</span></td><td class="right">${liters(x.liters)} L</td><td class="right">${x.qty}</td><td class="right">${money(x.net/x.volume)}<br><b>${money(x.gross/x.volume)}</b></td><td class="right">${money(x.unit)}</td><td class="right">${money(x.net)}</td><td class="right"><b>${money(x.gross)}</b></td></tr>`).join('')}${r.mode==='fixed'?`<tr><td colspan="5">Envío · ${esc(r.city)}</td><td class="right">${money(r.freightNet??r.net-r.productNet)}</td><td class="right">${money(r.freight)}</td></tr>`:''}${packagingDocument(r)}</tbody></table>${r.packagingMode==='spread'&&r.packaging?.length?'<p class="muted">Los precios de las presentaciones correspondientes incluyen el cargo de envases.</p>':''}${customerVolumeNote(r)}<div style="font-size:9px;color:#9b9188;margin-top:9px">Los subtotales incluyen el ajuste de centavos del cálculo total. El precio unitario se muestra redondeado.</div><div class="paper-totals"><div class="mini-row"><span>Subtotal sin IVA</span><b>${money(r.net)}</b></div><div class="mini-row"><span>IVA ${r.iva}%</span><b>${money(r.tax)}</b></div><div class="mini-row grand"><span style="color:inherit">TOTAL CON IVA</span><b>${money(r.total)}</b></div></div><div class="paper-terms">${d.payment?'<b>Condiciones de pago:</b> '+esc(d.payment)+'<br>':''}${d.notes?'<b>Observaciones:</b> '+esc(d.notes)+'<br>':''}${d.seller?'Atendido por '+esc(d.seller):''}${d.seller&&d.contact?' · ':''}${esc(d.contact)}</div></article>`;if(!$('#preview').open)$('#preview').showModal();}
-async function issue(){if(busy)return;busy=true;renderQuote();try{const q=await api('quotes','POST',{...draft,configRevision:cfg.revision});quotes.unshift(q);preview(q);toast('Cotización emitida y guardada.');}catch(e){toast(e.message);}finally{busy=false;renderQuote();}}
+async function previewPriceList(){
+ const list=priceList(cfg,catalogue);
+ busy=true;
+ try{
+  const target=crmEnabled?await commercialDialog('catalog'):null;
+  if(crmEnabled&&!target)return;
+  const recipient=target?'<div class="preview-help">Asociada a '+esc(target.contact.name)+'</div>':'';
+  $('#preview-body').innerHTML=`<div class="preview-toolbar"><div><b>Lista de sabores y precios</b>${recipient}</div><div><button class="btn" data-action="close-preview">Cerrar</button> <button class="btn primary" data-action="print">${icon('print')} Imprimir / Guardar PDF</button></div></div>`+catalogDocument(list);
+  $('#preview').showModal();
+ }finally{busy=false;}
+}
+function quoteClientField(){
+ if(!crmEnabled)return draft.anonymous?'':`<div><label for="client">Cliente / razón social</label><input id="client" data-draft="client" value="${esc(draft.client)}" placeholder="Nombre del cliente" maxlength="200"></div>`;
+ return `<div><label for="client">Cliente / razón social</label>
+  <select id="client" ${draft.pendingCrmIssue?'disabled':''}>
+   <option value="">Seleccionar contacto del CRM</option>
+   ${options(crmContacts,draft.crmContactId,contactLabel)}
+  </select>
+  <div class="quote-contact-actions">
+   <button class="btn small" data-action="quote-new-contact" ${draft.pendingCrmIssue?'disabled':''}>Crear contacto</button>
+  </div>
+  ${crmContactsError?`<p class="muted" role="status">${esc(crmContactsError)}</p>`:''}
+ </div>`;
+}
+function selectQuoteContact(contactId){
+ const contact=crmContacts.find(row=>row.id===contactId);
+ draft.crmContactId=contact?.id||'';
+ draft.client=contact?(contact.company||contact.name):'';
+ saveDraft();
+}
+async function issue(){
+ if(busy)return;
+ busy=true;
+ renderQuote();
+ try{
+  let pending=crmEnabled?draft.pendingCrmIssue:null;
+  if(!crmEnabled&&draft.pendingCrmIssue)throw Error('Abre el cotizador desde el CRM de Horeca para completar el vínculo pendiente.');
+  if(crmEnabled&&!pending){
+   if(!draft.crmContactId)throw Error('Selecciona un contacto en Cliente / razón social antes de emitir.');
+   const target=await commercialDialog('quote',draft.crmContactId);
+   if(!target)return;
+   pending={dealId:target.deal.id,contactId:target.contact.id,issueId:crypto.randomUUID(),details:{...draft,client:target.contact.company||target.contact.name,configRevision:cfg.revision}};
+   draft.pendingCrmIssue=pending;
+   saveDraft();
+  }
+  if(pending)await crmRequest({type:'commercialDeal',flowId:pending.issueId,dealId:pending.dealId,contactId:pending.contactId});
+  const q=await api('quotes','POST',pending?{...pending.details,issueId:pending.issueId}:{...draft,configRevision:cfg.revision});
+  if(!quotes.some(row=>row.id===q.id))quotes.unshift(q);
+  if(pending){
+   pending.quoteId=q.id;
+   saveDraft();
+   await crmRequest({type:'quote',dealId:pending.dealId,quoteId:q.id});
+   delete draft.pendingCrmIssue;
+   saveDraft();
+  }
+  preview(q);
+  toast(pending?'Cotización emitida y vinculada a la negociación.':'Cotización emitida y guardada.');
+ }catch(error){
+  if(!draft.pendingCrmIssue?.quoteId && [400,409].includes(error.status)){
+   delete draft.pendingCrmIssue;
+   saveDraft();
+  }
+  toast(draft.pendingCrmIssue?.quoteId?'Cotización guardada. Pulsa Emitir de nuevo para completar el vínculo. '+error.message:error.message);
+ }finally{busy=false;renderQuote();}
+}
 async function refresh(){const data=await api('state');cfg=withPackaging(data.config);quotes=data.quotes;storage=data.storage;mode=data.mode;editable=clone(cfg);dirty=false;if(mode!=='edit'&&tab==='config')tab='quote';}
 function renderStandaloneLogin(){
  $('#app').innerHTML=`<form class="card login" id="login-form"><div class="logo"><img src="./bogati-logo.png" alt="Bogati" width="150" height="122"></div><h1>Espacio comercial</h1><label for="password">Clave de acceso</label><input id="password" type="password" autocomplete="current-password" required><button class="btn primary full">Ingresar</button><div id="login-error" class="muted" role="alert"></div></form>`;
@@ -140,11 +309,25 @@ function renderStandaloneLogin(){
 async function init(){
  try{
   await refresh();
+  if(parentOrigin)crmEnabled=query.get('crm')==='1';
+  else if(window.location.pathname.startsWith('/api/recipes/horeca/')){
+   const response=await fetch('/api/recipes/session',{cache:'no-store'});
+   if(response.ok)crmEnabled=['seller','manager'].includes((await response.json()).crmRole);
+  }
+  if(crmEnabled){
+   try{commercialSelection=JSON.parse(sessionStorage.getItem(commercialSelectionKey));}catch{}
+   await loadCrmContacts();
+  }
   if(mode==='edit')restoreConfigDraft();
   draft=draft||newDraft();
+  if(crmEnabled&&!draft.crmContactId&&!draft.client&&crmContacts.some(row=>row.id===commercialSelection?.contactId)){
+   selectQuoteContact(commercialSelection.contactId);
+  }
   reconcilePackaging();
   shell();
   if(requestedView){const view=requestedView;requestedView=null;await selectView(view);}
+  const linkedQuote=quotes.find(quote=>quote.id===query.get('quoteId'));
+  if(tab==='history'&&linkedQuote)preview(linkedQuote);
  }catch(error){
   if(!parentOrigin&&error.status===401){renderStandaloneLogin();return;}
   const denied=error.status===401||error.status===403;
@@ -152,6 +335,7 @@ async function init(){
  }
 }
 document.addEventListener('change',async ev=>{const el=ev.target;try{
+ if(crmEnabled&&el.id==='client'){selectQuoteContact(el.value);return;}
  if(el.dataset.list||el.dataset.listFlavor||el.id==='list-logistics'){
  if(el.id==='list-logistics')catalogue.logistics=el.checked?'fixed':'none';
  else if(el.dataset.listFlavor){const id=el.dataset.listFlavor;catalogue.flavors=el.checked?[...new Set([...catalogue.flavors,id])]:catalogue.flavors.filter(x=>x!==id);}
@@ -180,12 +364,23 @@ document.addEventListener('click',async ev=>{const el=ev.target.closest('button'
  if(el.dataset.mode){draft.logistics=el.dataset.mode;saveDraft();renderQuote();}
  if(el.dataset.open){preview(quotes.find(q=>q.id===el.dataset.open));}
  if(el.dataset.listMode){catalogue.logistics=el.dataset.listMode;saveCatalog();if(!['seller','contact','validity'].includes(el.dataset.list))showCatalog();return;}
- const a=el.dataset.action;if(a==='catalog-preview'){const list=priceList(cfg,catalogue);$('#preview-body').innerHTML='<div class="preview-toolbar"><div><b>Lista de sabores y precios</b><div class="preview-help">Sin cantidades ni total de pedido.</div></div><div style="display:flex;gap:8px"><button class="btn" data-action="close-preview">Cerrar</button><button class="btn primary" data-action="print">'+icon('print')+' Imprimir / Guardar PDF</button></div></div>'+catalogDocument(list);$('#preview').showModal();}
+ const a=el.dataset.action;if(a==='catalog-preview'){await previewPriceList();return;}
  if(a==='new'&&confirm('¿Crear un pedido nuevo? El borrador actual se reemplazará.')){draft=newDraft();saveDraft();renderQuote();}
  if(a==='add-item'){const next=nextFlavor();if(!next){toast('Ya agregaste todos los sabores del catálogo.');return;}draft.items.push({flavor:next.id,presentation:cfg.presentations.find(x=>x.liters===5)?.id||cfg.presentations[0].id,qty:1});saveDraft();renderQuote();}
  if(a==='remove-item'){draft.items.splice(Number(el.dataset.index),1);reconcilePackaging();saveDraft();renderQuote();}
  if(a==='preview'){const {value:r,error}=result();if(error)throw Error(error);preview({business:cfg.business,result:r,details:clone(draft),createdAt:new Date().toISOString()},true);}
  if(a==='issue')await issue();
+ if(a==='quote-new-contact'){
+  busy=true;
+  try{
+   const target=await commercialDialog('contact');
+   if(target){
+    await loadCrmContacts();
+    if(!crmContacts.some(row=>row.id===target.contact.id))crmContacts.push(target.contact);
+    selectQuoteContact(target.contact.id);
+   }
+  }finally{busy=false;renderQuote();}
+ }
  if(a==='print')window.print();
  if(a==='close-preview')$('#preview').close();
  if(a==='save-config')await saveConfiguration(); if(a==='discard-config'){if(confirm('¿Descartar los cambios pendientes y recuperar la configuración vigente?')){await refresh();clearConfigDraft();renderConfig();toast('Cambios descartados. Se conserva la configuración guardada.');}}

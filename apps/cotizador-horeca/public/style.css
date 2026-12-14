@@ -137,6 +137,10 @@ dialog { width: min(930px, 96vw); max-height: 94dvh; padding: 0; border: 1px sol
 dialog::backdrop { background: #332a2247; }
 .leave-dialog { max-width: 470px; background: var(--paper); }
 .leave-actions { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 14px; }
+.commercial-form { display:grid; gap:12px; }
+.commercial-form label { display:grid; gap:5px; }
+.commercial-form [hidden] { display:none; }
+.quote-contact-actions { display:flex; flex-wrap:wrap; gap:6px; margin-top:8px; }
 .preview-toolbar { display: flex; justify-content: space-between; align-items: center; gap: 8px; position: sticky; top: 0; z-index: 1; padding: 10px 14px; border-bottom: 1px solid var(--line); background: var(--paper); }
 .preview-help { font-size: 11px; color: var(--muted); }
 .paper { margin: 16px; padding: 28px; background: white; color: #28241f; }

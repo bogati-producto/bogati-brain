@@ -21,6 +21,12 @@ export const quoteOperations={
  },
  quotes(transact,details){
   return transact(state=>{
+   const issueId=details.issueId;
+   if(issueId){
+    if(typeof issueId!=='string'||!/^[\da-f-]{36}$/i.test(issueId))throw Error('Referencia de emisión inválida.');
+    const previous=state.quotes.find(quote=>quote.issueId===issueId);
+    if(previous)return {value:previous};
+   }
    if(details.configRevision!==state.config.revision)throw conflict('Los precios cambiaron. Actualiza antes de emitir.');
    const createdAt=new Date();
    const quote={
@@ -28,6 +34,7 @@ export const quoteOperations={
     id:randomUUID(),
     number:`BGT-${createdAt.getUTCFullYear()}-${String(state.quotes.length+1).padStart(5,'0')}`,
     createdAt:createdAt.toISOString(),
+    ...(issueId?{issueId}:{}),
    };
    state.quotes.unshift(quote);
    return {write:true,value:quote};

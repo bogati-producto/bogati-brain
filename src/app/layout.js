@@ -14,7 +14,7 @@ const geistMono = Geist_Mono({
 export const metadata = {
   title: "Bogati Brain",
   description: "Centro de conocimiento e inteligencia de Bogati.",
-  icons: { icon: { url: "/bogati-logo-login.png", type: "image/png" } },
+  icons: { icon: { url: "/bogati-brain.png", type: "image/png" } },
 };
 
 export default function RootLayout({ children }) {

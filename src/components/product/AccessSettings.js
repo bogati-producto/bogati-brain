@@ -167,6 +167,7 @@ export default function AccessSettings({onLogout,onUsersChange}){
   try{body=formValues(event);}catch(error){setError(error.message);return;}
   const action=panel?.action||'changeSharedPassword';
   if(action==='createUser'||action==='updateUser')body.canChangePassword=body.canChangePassword==='on';
+  if(body.crmRole!==undefined)body.crmCampaigns=body.crmCampaigns==='on';
   if(managesExports&&(action==='createUser'||action==='updateUser'))body.canExportRecipes=body.canExportRecipes==='on';
   if(managesExports&&(action==='createUser'||action==='updateUser'))body.development=body.development==='on';
   if(body.convenios==='pdv'&&!body.pdvId){setError('Busca y selecciona el PDV de esta cuenta.');return;}
@@ -207,6 +208,10 @@ export default function AccessSettings({onLogout,onUsersChange}){
        <div className="access-fields access-module-grid">
         <RoleField label="Producto" role={role} onChange={setRole} requiresViewer={convenioPermission==='pdv'}/>
         <HorecaField permission={user?.horeca}/>
+        {managesExports&&<>
+         <label>CRM Horeca<select name="crmRole" defaultValue={user?.crmRole||'none'}><option value="none">Sin acceso</option><option value="seller">Vendedor · cartera propia y compartida</option><option value="manager">Supervisión · toda la cartera</option></select></label>
+         <label className="access-checkbox"><input type="checkbox" name="crmCampaigns" defaultChecked={user?.crmCampaigns===true}/>Ver campañas y sus resultados</label>
+        </>}
         {pdvs&&<ConvenioField role={role} permission={convenioPermission} onPermissionChange={setConvenioPermission}/>}
        </div>
        {pdvs&&convenioPermission==='pdv'&&<PdvPicker pdvs={pdvs} pdvId={pdvId} onChange={setPdvId}/>}

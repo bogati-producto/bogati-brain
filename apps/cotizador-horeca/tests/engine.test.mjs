@@ -1,8 +1,18 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {seed,calculate,quoteSnapshot,validateConfig} from '../public/engine.mjs';
+import {quoteOperations} from '../lib/operations.mjs';
 const c=seed();
 const d={city:'gye',logistics:'none',items:[0,1,2,3].map(i=>({flavor:'t'+i,presentation:'p5',qty:1})).concat({flavor:'t4',presentation:'p12',qty:4}),client:'Restaurante',taxId:'',seller:'Ana',contact:'',payment:'Contado',notes:'',validity:15,anonymous:false};
+test('Reintentar una emisión pendiente recupera el mismo documento',()=>{
+ const state={config:seed(),quotes:[]};
+ const transact=operation=>operation(state).value;
+ const draft={...d,configRevision:state.config.revision,issueId:'00000000-0000-4000-8000-000000000001'};
+ const first=quoteOperations.quotes(transact,draft);
+ state.config.revision++;
+ assert.equal(quoteOperations.quotes(transact,draft),first);
+ assert.equal(state.quotes.length,1);
+});
 test('68 litros entre cinco sabores seleccionan el mínimo de 50 L',()=>{const r=calculate(c,d);assert.equal(r.volume,68);assert.equal(r.rangeMin,50);assert.equal(r.productNet,20400);assert.equal(r.total,23460);assert.equal(r.freight,0);});
 test('Flete fijo se cobra una sola vez, incluido IVA',()=>{const r=calculate(c,{...d,logistics:'fixed'});assert.equal(r.freight,3000);assert.equal(r.total,26460);assert.equal(r.net,23009);assert.equal(r.tax,3451);});
 test('Prorrateo de 30/50 × 68 cobra $40,80, no $30',()=>{const r=calculate(c,{...d,logistics:'spread'});assert.equal(r.rate,.6);assert.equal(r.freight,4080);assert.equal(r.total,27540);assert.equal(r.net,23948);assert.equal(r.tax,3592);assert.equal(r.rows.reduce((s,x)=>s+x.gross,0),r.total);assert.equal(r.rows.reduce((s,x)=>s+x.net,0),r.net);});

@@ -10,6 +10,8 @@ import '@/components/soft-theme.css';
 import LoginForm from '@/components/LoginForm';
 import ConveniosWorkspace from '@/components/convenios/ConveniosWorkspace';
 import PromotionSimulator from '@/components/convenios/PromotionSimulator';
+import HorecaCrm from '@/components/horeca/HorecaCrm';
+import CrmNotifications from '@/components/horeca/CrmNotifications';
 export default function Home(){
  const [section,setSection]=useState('recipes');
  const [session,setSession]=useState(null);
@@ -17,6 +19,9 @@ export default function Home(){
  const canDevelop=session?.development===true;
  const canEditHoreca=session?.horeca==='edit';
  const canUseHoreca=canEditHoreca||session?.horeca==='basic';
+ const canUseCrm=canUseHoreca&&['seller','manager'].includes(session?.crmRole);
+ const [crmTarget,setCrmTarget]=useState({task:null,sequence:0});
+ function openCrm(task=null){setCrmTarget(current=>({task,sequence:current.sequence+1}));setHorecaOpen(true);setProductOpen(false);setSettingsOpen(false);setSection('horeca-crm');}
  const canUseConvenios=Boolean(session?.convenios&&session.convenios!=='none');
  const canSimulate=canUseConvenios&&session.convenios!=='pdv';
  const inConvenios=section==='convenios'||section==='convenios-simulator';
@@ -30,7 +35,7 @@ export default function Home(){
  function updateAccountPermissions(users){
   setSession(current=>{
    const own=users?.find(user=>user.email===current?.email);
-   return own?{...current,development:own.development,canChangePassword:own.canChangePassword,horeca:own.horeca,...(current.convenios?{convenios:own.convenios||'none',pdvId:own.pdvId}: {})}:current;
+   return own?{...current,development:own.development,canChangePassword:own.canChangePassword,horeca:own.horeca,crmRole:own.crmRole,crmCampaigns:own.crmCampaigns,...(current.convenios?{convenios:own.convenios||'none',pdvId:own.pdvId}: {})}:current;
   });
  }
  const [navCollapsed,setNavCollapsed]=useState(false);
@@ -51,7 +56,7 @@ export default function Home(){
  {!session&&<LoginForm onLogin={onLogin}/>}
  {session&&<>
  <nav className={`main-navigation section-navigation ${navCollapsed?'nav-collapsed':''}`} aria-label="Menú principal">
- <div className="nav-logo"><Image src="/bogati-logo-login.png" alt="Bogati" width={3958} height={3217} sizes="100px"/></div>
+ <div className="nav-logo"><Image src="/bogati-brain.png" alt="Bogati Brain" width={1102} height={896} sizes="(max-width: 700px) 38px, 132px"/></div>
  <button className="nav-collapse-toggle" aria-label={navCollapsed?'Expandir menú':'Contraer menú'} title={navCollapsed?'Expandir menú':'Contraer menú'} aria-expanded={!navCollapsed} onClick={()=>setNavCollapsed(v=>!v)}>{navCollapsed?<PanelLeftOpen size={20}/>:<PanelLeftClose size={20}/>}<span className="nav-label">Contraer menú</span></button>
  <div className="product-navigation"><button title="Producto" aria-label="Producto" className={section==='recipes'?'active':''} aria-expanded={productOpen} aria-controls="product-submenu" onClick={()=>{setProductOpen(section==='recipes'?!productOpen:true);setSettingsOpen(false);setHorecaOpen(false);setSection('recipes');}}><Package size={20}/><span className="nav-label">Producto</span><ChevronDown size={15} className={productOpen?'submenu-chevron open':'submenu-chevron'}/></button>
  {productOpen&&<div id="product-submenu" className="product-submenu">{[['materials','Materia Prima',Boxes],['recipes','Recetas',BookOpen],['reports','Reportería',ChartNoAxesCombined],['development','Desarrollo de Producto',FlaskConical]].filter(([id])=>id==='development'?canDevelop:role==='admin'||id==='recipes').map(([id,label,Icon])=><button key={id} title={label} aria-label={label} aria-current={section==='recipes'&&productView===id?'page':undefined} onClick={()=>{setProductView(id);setSection('recipes');}}><Icon size={18}/><span className="nav-label">{label}</span></button>)}</div>}
@@ -67,7 +72,7 @@ export default function Home(){
     <button type="button" key={view} title={label} aria-label={label} aria-current={section==='horeca'&&horecaView===view?'page':undefined} onClick={()=>{setHorecaRequest({view});setSection('horeca');}}>
      <Icon size={18}/><span className="nav-label">{label}</span>
     </button>)}
-   <button type="button" disabled title="CRM · Próximamente" aria-label="CRM, próximamente"><ContactRound size={18}/><span className="nav-label">CRM <small>Próximamente</small></span></button>
+   {canUseCrm&&<button type="button" title="CRM Horeca" aria-label="CRM Horeca" aria-current={section==='horeca-crm'?'page':undefined} onClick={()=>openCrm()}><ContactRound size={18}/><span className="nav-label">CRM</span></button>}
   </div>}
  </div>}
  {canUseConvenios&&<div className="product-navigation">
@@ -96,7 +101,8 @@ export default function Home(){
   </div>}
  </div>}
  <button onClick={logout} title="Cerrar sesión" aria-label="Cerrar sesión"><LogOut size={20}/><span className="nav-label">Cerrar sesión</span></button><span className="nav-foot">BOGATI</span></nav>
- <div className="app-panel">{section==='access'&&role==='admin'?<AccessSettings onLogout={logout} onUsersChange={updateAccountPermissions}/>:section==='password'&&session?.canChangePassword?<AccountPassword onLogout={logout}/>:section==='horeca'&&canUseHoreca?<HorecaSection view={horecaView} request={horecaRequest} onViewChange={setHorecaView}/>:section==='convenios-simulator'&&canSimulate?<PromotionSimulator/>:inConvenios&&canUseConvenios?<ConveniosWorkspace permission={session.convenios} actor={session.actor}/>:<ProductSection section={productView==='development'?(canDevelop?'development':'recipes'):role==='viewer'?'recipes':productView} setSection={setProductView}/>}</div>
+ <div className="app-panel">{section==='horeca-crm'&&canUseCrm?<HorecaCrm key={crmTarget.sequence} focusTask={crmTarget.task}/>:section==='access'&&role==='admin'?<AccessSettings onLogout={logout} onUsersChange={updateAccountPermissions}/>:section==='password'&&session?.canChangePassword?<AccountPassword onLogout={logout}/>:section==='horeca'&&canUseHoreca?<HorecaSection canUseCrm={canUseCrm} request={horecaRequest} onViewChange={setHorecaView}/>:section==='convenios-simulator'&&canSimulate?<PromotionSimulator/>:inConvenios&&canUseConvenios?<ConveniosWorkspace permission={session.convenios} actor={session.actor}/>:<ProductSection section={productView==='development'?(canDevelop?'development':'recipes'):role==='viewer'?'recipes':productView} setSection={setProductView}/>}</div>
+ {canUseCrm&&<CrmNotifications key={session.email} email={session.email} onOpen={openCrm}/>}
  </>}
  </div>;
 }
