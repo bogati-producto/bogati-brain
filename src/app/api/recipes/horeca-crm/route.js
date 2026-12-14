@@ -6,7 +6,7 @@ import {RecipeError,recipeBody,recipeFailure} from '../../../../lib/recipe-error
 import {crmRole} from '../../../../lib/horeca-crm-access.mjs';
 import {applyCrm,crmAlerts,crmView,newCrm} from '../../../../lib/horeca-crm.mjs';
 import {cloudEnabled,supabaseRows} from '../../../../lib/recipe-cloud.mjs';
-import {GET as readHoreca} from '../horeca/[...path]/route';
+import {GET as readHoreca} from '../horeca/[...path]/route.js';
 
 export const runtime='nodejs';
 const headers={'Cache-Control':'no-store'};
@@ -56,6 +56,12 @@ export async function GET(request) {
     const view=params.get('view');
     if (view==='quotes') return Response.json({quotes:await history(request)},{headers});
     const state=cloudEnabled()?(await readCloud()).value:read(db=open());
+    if(view==='announcementContacts'||view==='announcementCampaigns'){
+      const data=crmView(state,actor,users);
+      if(view==='announcementCampaigns'&&!data.report)throw new RecipeError('Tu cuenta no puede consultar Campañas.',403);
+      const rows=view==='announcementContacts'?data.contacts:data.report;
+      return Response.json({options:rows.map(({id,name,company})=>({id,name,detail:company}))},{headers});
+    }
     if (view==='quoteContacts') {
       const {contacts,deals}=crmView(state,actor,users,{createdByMe:true});
       return Response.json({contacts,deals},{headers});

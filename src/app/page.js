@@ -3,7 +3,7 @@ import {useState,useEffect,useCallback} from 'react';
 import {BookOpen,ChevronDown,PanelLeftClose,PanelLeftOpen,Boxes,FlaskConical,ChartNoAxesCombined,UtensilsCrossed,Package,FilePlus,Tags,History,ContactRound} from 'lucide-react';
 import Image from 'next/image';
 import AccessSettings,{AccountPassword} from '@/components/product/AccessSettings';
-import {Calculator,KeyRound,Settings,ShieldCheck,LogOut,TicketPercent} from 'lucide-react';
+import {Calculator,KeyRound,Megaphone,Settings,ShieldCheck,LogOut,TicketPercent} from 'lucide-react';
 import ProductSection from '@/components/product/ProductSection';
 import HorecaSection from '@/components/horeca/HorecaSection';
 import '@/components/soft-theme.css';
@@ -12,9 +12,14 @@ import ConveniosWorkspace from '@/components/convenios/ConveniosWorkspace';
 import PromotionSimulator from '@/components/convenios/PromotionSimulator';
 import HorecaCrm from '@/components/horeca/HorecaCrm';
 import CrmNotifications from '@/components/horeca/CrmNotifications';
+import Announcements from '@/components/Announcements';
+import {parseAnnouncementDestination} from '@/lib/announcement-destinations.mjs';
 export default function Home(){
  const [section,setSection]=useState('recipes');
  const [session,setSession]=useState(null);
+ const [destination,setDestination]=useState(null);
+ const [destinationError,setDestinationError]=useState('');
+ const [announcementCount,setAnnouncementCount]=useState(0);
  const role=session?.role;
  const canDevelop=session?.development===true;
  const canEditHoreca=session?.horeca==='edit';
@@ -30,7 +35,7 @@ export default function Home(){
  const [horecaOpen,setHorecaOpen]=useState(false),[horecaView,setHorecaView]=useState('quote'),[horecaRequest,setHorecaRequest]=useState(null);
  async function logout(){
   try{await fetch('/api/recipes/session',{method:'DELETE'});}
-  finally{setSession(null);setSection('recipes');setSettingsOpen(false);setHorecaOpen(false);setHorecaRequest(null);setConveniosOpen(false);}
+  finally{setDestination(null);setSession(null);setSection('recipes');setSettingsOpen(false);setHorecaOpen(false);setHorecaRequest(null);setConveniosOpen(false);}
  }
  function updateAccountPermissions(users){
   setSession(current=>{
@@ -42,8 +47,25 @@ export default function Home(){
  const [productView,setProductView]=useState('materials'),[productOpen,setProductOpen]=useState(true);
  const onLogin=useCallback(next=>{
   setSession(next);
-  setProductView(next.role==='viewer'?'recipes':'materials');
- },[setProductView,setSession]);
+  setDestinationError('');
+  const target=parseAnnouncementDestination(new URLSearchParams(window.location.search));
+  if(!target){setProductView(next.role==='viewer'?'recipes':'materials');return;}
+  setDestination(target);
+  if(target.type==='product'||target.type==='material'){
+   const allowed=target.type==='product'||next.role==='admin';
+   setSection(allowed?'recipes':'announcements');
+   if(!allowed)setDestinationError('Tu cuenta no tiene acceso a la ficha enlazada.');
+   setProductView(target.type==='material'&&allowed?'materials':'recipes');
+  }else if(target.type==='convenio'&&next.convenios&&next.convenios!=='none'){
+   setSection('convenios');
+  }else if((target.type==='contact'||target.type==='campaign')&&['seller','manager'].includes(next.crmRole)&&(target.type!=='campaign'||next.crmCampaigns)){
+   setSection('horeca-crm');setHorecaOpen(true);
+  }else{
+   setSection('announcements');
+   setDestinationError('Tu cuenta no tiene acceso a la ficha enlazada.');
+  }
+  window.history.replaceState(window.history.state,'',window.location.pathname);
+ },[setProductView,setSession,setHorecaOpen]);
  useEffect(()=>{
   const controller=new AbortController();
   fetch('/api/recipes/session',{cache:'no-store',signal:controller.signal})
@@ -92,6 +114,7 @@ export default function Home(){
     }}><Calculator size={18}/><span className="nav-label">Simulador</span></button>
   </div>}
  </div>}
+ <button type="button" title="Anuncios" aria-label={announcementCount?'Anuncios · '+announcementCount+' pendientes':'Anuncios'} className={section==='announcements'?'active':''} aria-current={section==='announcements'?'page':undefined} onClick={()=>{setSection('announcements');setProductOpen(false);setHorecaOpen(false);setConveniosOpen(false);setSettingsOpen(false);}}><Megaphone size={20}/><span className="nav-label">Anuncios</span>{announcementCount>0&&<span className="announcement-count">{announcementCount}</span>}</button>
  {(role==='admin'||session?.canChangePassword||canEditHoreca)&&<div className="product-navigation">
   <button type="button" onClick={()=>{setSettingsOpen(value=>!value);setProductOpen(false);setHorecaOpen(false);}} title="Configuración" aria-label="Configuración" aria-expanded={settingsOpen} aria-controls="settings-submenu" className={section==='access'||section==='password'||(section==='horeca'&&horecaView==='config')?'active':''}><Settings size={20}/><span className="nav-label">Configuración</span><ChevronDown size={15} className={settingsOpen?'submenu-chevron open':'submenu-chevron'}/></button>
   {settingsOpen&&<div id="settings-submenu" className="product-submenu">
@@ -101,7 +124,7 @@ export default function Home(){
   </div>}
  </div>}
  <button onClick={logout} title="Cerrar sesión" aria-label="Cerrar sesión"><LogOut size={20}/><span className="nav-label">Cerrar sesión</span></button><span className="nav-foot">BOGATI</span></nav>
- <div className="app-panel">{section==='horeca-crm'&&canUseCrm?<HorecaCrm key={crmTarget.sequence} focusTask={crmTarget.task}/>:section==='access'&&role==='admin'?<AccessSettings onLogout={logout} onUsersChange={updateAccountPermissions}/>:section==='password'&&session?.canChangePassword?<AccountPassword onLogout={logout}/>:section==='horeca'&&canUseHoreca?<HorecaSection canUseCrm={canUseCrm} request={horecaRequest} onViewChange={setHorecaView}/>:section==='convenios-simulator'&&canSimulate?<PromotionSimulator/>:inConvenios&&canUseConvenios?<ConveniosWorkspace permission={session.convenios} actor={session.actor}/>:<ProductSection section={productView==='development'?(canDevelop?'development':'recipes'):role==='viewer'?'recipes':productView} setSection={setProductView}/>}</div>
+ <div className="app-panel"><Announcements key={session.email||session.actor} account={session.email||session.actor} open={section==='announcements'} destinationError={destinationError} onCount={setAnnouncementCount}/>{section!=='announcements'&&<div className="announcement-module-content">{section==='horeca-crm'&&canUseCrm?<HorecaCrm key={crmTarget.sequence} focusTask={crmTarget.task} focusContact={crmTarget.sequence===0&&destination?.type==='contact'?destination.id:null} focusCampaign={crmTarget.sequence===0&&destination?.type==='campaign'?destination.id:null}/>:section==='access'&&role==='admin'?<AccessSettings onLogout={logout} onUsersChange={updateAccountPermissions}/>:section==='password'&&session?.canChangePassword?<AccountPassword onLogout={logout}/>:section==='horeca'&&canUseHoreca?<HorecaSection canUseCrm={canUseCrm} request={horecaRequest} onViewChange={setHorecaView}/>:section==='convenios-simulator'&&canSimulate?<PromotionSimulator/>:inConvenios&&canUseConvenios?<ConveniosWorkspace initialOfferId={section==='convenios'&&destination?.type==='convenio'?destination.id:null} permission={session.convenios} actor={session.actor}/>:<ProductSection initialRecordId={(destination?.type==='product'&&productView==='recipes')||(destination?.type==='material'&&productView==='materials')?destination.id:null} section={productView==='development'?(canDevelop?'development':'recipes'):role==='viewer'?'recipes':productView} setSection={setProductView}/>}</div>}</div>
  {canUseCrm&&<CrmNotifications key={session.email} email={session.email} onOpen={openCrm}/>}
  </>}
  </div>;

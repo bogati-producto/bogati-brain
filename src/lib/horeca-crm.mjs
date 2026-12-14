@@ -1,6 +1,6 @@
 import {RecipeError} from './recipe-errors.mjs';
 
-export const crmStages = ['Nuevo','Contactado','Lista enviada','Pedido confirmado','Cotización enviada','Esperando pago','Ganado','Perdido'];
+export const crmStages = ['Nuevo','Contactado','Lista enviada','Pedido confirmado','Cotización emitida','Cotización enviada','Esperando pago','Ganado','Perdido'];
 export const crmSources = ['Evento Horeca','Campaña de marketing','Hostelería.com','Referido','Otro'];
 export const crmActivityTypes = ['WhatsApp','Llamada','Correo','Reunión','Nota','Lista enviada'];
 export const newCrm = () => ({contacts:[],deals:[],campaigns:[],tasks:[],history:[],read:{}});
@@ -214,21 +214,39 @@ export function applyCrm(state,action,actor,users,quote,now) {
       const net=action.net===''||action.net==null?deal.net:cents(action.net,true);
       const gross=action.gross===''||action.gross==null?deal.gross:cents(action.gross,true);
       must(net==null || gross==null || gross>=net,'El total con IVA debe ser mayor o igual al subtotal.');
+      if(net!==deal.net||gross!==deal.gross)deal.activeQuoteId=null;
       Object.assign(deal,{net,gross});
       if (!action.id) state.deals.push(deal);
       log(contact,'Negociación',`${deal.title} · ${stage}`,deal.id);
       return deal.id;
     }
-    case 'quote': case 'payment': case 'voidPayment': {
+    case 'quote': case 'sendQuote': case 'selectQuote': case 'payment': case 'voidPayment': {
       const deal=byId(state.deals,action.dealId);
       const contact=contactOf(deal?.contactId);
-      if (action.type==='quote') {
+      if (action.type==='sendQuote'||action.type==='selectQuote') {
+        const linked=byId(deal.quotes,action.quoteId);
+        must(linked,'Cotización no disponible en esta negociación.',404);
+        if(action.type==='sendQuote'){
+          if(linked.sentAt)return deal.id;
+          linked.sentAt=now;
+          if(deal.stage==='Cotización emitida')deal.stage='Cotización enviada';
+          log(contact,'Cotización enviada',linked.number,deal.id,{quoteId:linked.id});
+        }else{
+          if(deal.activeQuoteId===linked.id)return deal.id;
+          must(!deal.invoice&&!deal.payments.some(payment=>!payment.voidedAt),'La negociación ya tiene factura o abonos. Revisa sus importes antes de cambiar la cotización.');
+          deal.activeQuoteId=linked.id;
+          deal.net=Math.round(linked.net*100);
+          deal.gross=Math.round(linked.total*100);
+          log(contact,'Cotización para la venta',linked.number,deal.id,{quoteId:linked.id});
+        }
+      } else if (action.type==='quote') {
         must(quote,'Cotización no disponible en Historial.',404);
         must(!state.deals.some(row=>row.id!==deal.id && row.quotes.some(item=>item.id===quote.id)),'La cotización ya está vinculada a otra negociación.',409);
         if (deal.quotes.some(item=>item.id===quote.id)) return deal.id;
         deal.quotes.push(quote);
+        if(deal.net==null&&deal.gross==null)deal.activeQuoteId=quote.id;
         deal.net ??= Math.round(quote.net*100);deal.gross ??= Math.round(quote.total*100);
-        if (['Nuevo','Contactado','Lista enviada','Pedido confirmado'].includes(deal.stage)) deal.stage='Cotización enviada';
+        if (['Nuevo','Contactado','Lista enviada','Pedido confirmado'].includes(deal.stage)) deal.stage='Cotización emitida';
         log(contact,'Cotización',`Vinculada ${quote.number}`,deal.id,{quoteId:quote.id});
       } else {
         if (action.type==='voidPayment') must(action.id,'Selecciona un abono.');

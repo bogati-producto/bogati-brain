@@ -15,6 +15,12 @@ export async function GET(req){
  if(!session)throw new RecipeError('Ingresa para consultar Producto.',401);
  const value=await readRecipeCatalog();
  const editor=Boolean(recipeEditor(req,access));
+ const destination=new URL(req.url).searchParams.get('announcementDestination');
+ if(destination==='product'||destination==='material'){
+  if(destination==='material'&&!editor)throw new RecipeError('Tu cuenta no puede consultar Materia Prima.',403);
+  const rows=destination==='material'?value.materials:(editor?value:viewerCatalog(value)).recipes;
+  return Response.json({options:rows.filter(row=>!row.archived&&!row.catalogHidden).map(({id,name,category,code})=>({id,name,detail:category||code}))},{headers:{'Cache-Control':'no-store'}});
+ }
  return Response.json({state:editor?value:viewerCatalog(value),editor,canExportRecipes:canExportRecipes(session,access),storage:cloudEnabled()?'supabase':'local-server'},{headers:{'Cache-Control':'no-store'}});
  }catch(error){return recipeFailure(error,'load');}
 }

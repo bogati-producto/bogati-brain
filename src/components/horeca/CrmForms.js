@@ -15,6 +15,8 @@ export default function CrmForms({form,data,quotes,busy,error,onClose,onSave}) {
   const [now]=useState(Date.now);
   useEffect(()=>{dialog.current.showModal();},[]);
   const {type,item={},contact,deal,task}=form;
+  const [stage,setStage]=useState(item.stage||'Nuevo');
+  const mode=form.mode;
   const fixedContactId=contact?.id||item.contactId||'';
   const [selectedContactId,setSelectedContactId]=useState(fixedContactId);
   const contactId=fixedContactId||selectedContactId;
@@ -29,11 +31,13 @@ export default function CrmForms({form,data,quotes,busy,error,onClose,onSave}) {
     if(type==='contact')values.campaignIds=fields.getAll('campaignIds');
     if(type==='task') {values.early=Number(values.early);values.dueAt=`${values.dueAt}:00-05:00`;}
     if(type==='payment')values.sentToAccounts=fields.has('sentToAccounts');
-    onSave({type,id,contactId,dealId:deal?.id??item.dealId,taskId:task?.id,...values});
+    const existingDeal=mode?{title:item.title,campaignId:item.campaignId,stage:item.stage,invoice:item.invoice,
+      delivery:item.delivery,deliveryDate:item.deliveryDate,lostReason:item.lostReason}:{};
+    onSave({type,id,contactId,dealId:deal?.id??item.dealId,taskId:task?.id,...existingDeal,...values});
   }
-  return <dialog className="crm-dialog" ref={dialog} onCancel={event=>{event.preventDefault();if(!busy)onClose();}}>
+  return <dialog className="crm-dialog" ref={dialog} aria-labelledby="crm-form-title" onCancel={event=>{event.preventDefault();if(!busy)onClose();}}>
     <form onSubmit={submit}>
-      <header><h2>{type==='task'?(id?'Posponer tarea':'Programar tarea'):titles[type]}</h2><button type="button" aria-label="Cerrar" disabled={busy} onClick={onClose}><X size={19}/></button></header>
+      <header><h2 id="crm-form-title">{({stage:'Cambiar etapa',invoice:'Registrar factura',delivery:'Actualizar entrega'})[mode]||(type==='task'?(id?'Posponer tarea':'Programar tarea'):titles[type])}</h2><button type="button" aria-label="Cerrar" disabled={busy} onClick={onClose}><X size={19}/></button></header>
       {(type==='contact')&&<><div className="crm-fields">
         <label>Nombre<input name="name" defaultValue={item.name} required maxLength={200}/></label>
         <label>Empresa<input name="company" defaultValue={item.company}/></label><label>Correo<input name="email" type="email" defaultValue={item.email}/></label>
@@ -42,16 +46,23 @@ export default function CrmForms({form,data,quotes,busy,error,onClose,onSave}) {
         <label>Fuente<select name="source" defaultValue={item.source||'Otro'}>{choices(crmSources)}</select></label>
         <label>Interés<input name="interest" maxLength={500} defaultValue={item.interest}/></label></div>
         {data.campaigns.length>0&&<fieldset><legend>Campañas</legend><div className="crm-checks">{data.campaigns.map(campaign=><label key={campaign.id}><input type="checkbox" name="campaignIds" value={campaign.id} defaultChecked={item.campaignIds?.includes(campaign.id)}/>{campaign.name}</label>)}</div></fieldset>}</>}
-      {type==='deal'&&<><div className="crm-fields">
+      {type==='deal'&&<div className="crm-fields">
+        {!mode&&<>
         {fixedContactId?<p><strong>Contacto</strong> · {associatedContact?.name}</p>:<label>Contacto<select name="contactId" required><option value="">Seleccionar</option>{options(data.contacts)}</select></label>}
         <label>Nombre<input name="title" defaultValue={item.title} required maxLength={200}/></label>
         <label>Campaña<select name="campaignId" defaultValue={item.campaignId||''}><option value="">Sin campaña</option>{options(data.campaigns)}</select></label>
-        <label>Etapa<select name="stage" defaultValue={item.stage||'Nuevo'}>{choices(item.stage==='Ganado'?['Ganado']:crmStages.filter(stage=>stage!=='Ganado'))}</select></label>
+        </>}
+        {(!mode||mode==='stage')&&<label>Etapa<select name="stage" value={stage} onChange={event=>setStage(event.target.value)}>{choices(item.stage==='Ganado'?['Ganado']:crmStages.filter(stage=>stage!=='Ganado'))}</select></label>}
+        {(!mode||mode==='stage')&&stage==='Perdido'&&<label>Motivo de pérdida<input name="lostReason" defaultValue={item.lostReason} maxLength={500} required/></label>}
+        {!mode&&<>
         <label>Venta sin IVA<input name="net" inputMode="decimal" defaultValue={amount(item.net)}/></label>
         <label>Venta con IVA<input name="gross" inputMode="decimal" defaultValue={amount(item.gross)}/></label>
-        <label>Número de factura<input name="invoice" defaultValue={item.invoice}/></label><label>Fecha de entrega<input type="date" name="deliveryDate" defaultValue={item.deliveryDate}/></label>
+        </>}
+        {(!mode||mode==='invoice')&&<label>Número de factura<input name="invoice" defaultValue={item.invoice} required={mode==='invoice'}/></label>}
+        {mode==='invoice'&&<input type="hidden" name="stage" value="Esperando pago"/>}
+        {(!mode||mode==='delivery')&&<><label>Fecha de entrega<input type="date" name="deliveryDate" defaultValue={item.deliveryDate}/></label>
         <label>Entrega<select name="delivery" defaultValue={item.delivery||'Pendiente'}>{choices(['Pendiente','Despachado','Entregado'])}</select></label>
-        <label>Motivo si se pierde<input name="lostReason" defaultValue={item.lostReason} maxLength={500}/></label></div></>}
+        </>}</div>}
       {type==='campaign'&&<div className="crm-fields"><label>Nombre<input name="name" required defaultValue={item.name}/></label><label>Inversión ($)<input name="investment" required inputMode="decimal" defaultValue={amount(item.investment)}/></label></div>}
       {type==='task'&&<>
         <p className="crm-contact-empty">Programa un seguimiento. La alerta llegará a todos los responsables del contacto.</p>
@@ -69,11 +80,11 @@ export default function CrmForms({form,data,quotes,busy,error,onClose,onSave}) {
         {type==='transfer'?<p>Se transfiere toda la ficha y se retira el acceso del responsable anterior.</p>:<label>Acción<select name="remove"><option value="">Dar acceso como responsable compartido</option><option value="1">Retirar acceso</option></select></label>}</>}
       {type==='merge'&&<><p>El duplicado se incorporará a la ficha más antigua, creada por <strong>{contact.duplicate.createdBy}</strong>. Se conservarán las negociaciones, tareas, actividades y campañas.</p><label>Ficha coincidente<select name="otherId" required>{contact.duplicate.ids.map((key,index)=><option key={key} value={key}>{data.contacts.find(row=>row.id===key)?.name||`Coincidencia ${index+1}`}{key===contact.duplicate.original?' · Original':''}</option>)}</select></label></>}
       {type==='deleteContact'&&<p>¿Eliminar a <strong>{contact.name}</strong> y sus actividades y tareas? Los contactos con negociaciones se conservan.</p>}
-      {type==='quote'&&<label>Cotización del historial<select name="quoteId" required><option value="">Seleccionar</option>{quotes.map(quote=><option key={quote.id} value={quote.id}>{quote.number} · {quote.client||'Sin datos'} · {quote.volume} L · {crmMoney(Math.round(quote.total*100))}</option>)}</select></label>}
+      {type==='quote'&&(quotes.length?<label>Cotización del historial<select name="quoteId" required><option value="">Seleccionar</option>{quotes.map(quote=><option key={quote.id} value={quote.id}>{quote.number} · {quote.client||'Sin datos'} · {quote.volume} L · {crmMoney(Math.round(quote.total*100))}</option>)}</select></label>:<p>Para vincular una cotización, primero emítela desde Nueva cotización en Horeca.</p>)}
       {type==='payment'&&<><div className="crm-fields"><label>Monto recibido ($)<input name="amount" required inputMode="decimal" defaultValue={amount(item.amount)}/></label><label>Fecha<input name="date" type="date" required defaultValue={item.date||crmLocalDate(now).slice(0,10)}/></label><label>Referencia del comprobante<input name="reference" defaultValue={item.reference} required/></label></div><label className="crm-check"><input name="sentToAccounts" type="checkbox" defaultChecked={item.sentToAccounts}/> Comprobante enviado a Cartera</label></>}
       {type==='voidPayment'&&<p>¿Anular el abono de <strong>{crmMoney(item.amount)}</strong>? La anulación quedará en el historial.</p>}
       {error&&<p className="crm-error" role="alert">{error}</p>}
-      <footer><button type="button" disabled={busy} onClick={onClose}>Cancelar</button><button className="crm-primary" disabled={busy}>{busy?'Guardando…':type==='activity'?'Guardar actividad':type==='task'?(id?'Posponer tarea':'Programar tarea'):type==='deleteContact'?'Eliminar':type==='merge'?'Fusionar':type==='voidPayment'?'Anular':'Guardar'}</button></footer>
+      <footer><button type="button" disabled={busy} onClick={onClose}>{type==='quote'&&!quotes.length?'Cerrar':'Cancelar'}</button>{(type!=='quote'||quotes.length>0)&&<button className="crm-primary" disabled={busy}>{busy?'Guardando…':type==='activity'?'Guardar actividad':type==='task'?(id?'Posponer tarea':'Programar tarea'):type==='deleteContact'?'Eliminar':type==='merge'?'Fusionar':type==='voidPayment'?'Anular':'Guardar'}</button>}</footer>
     </form>
   </dialog>;
 }

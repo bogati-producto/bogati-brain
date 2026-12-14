@@ -7,6 +7,7 @@ import {GET as listUsers,POST as saveAccess} from '../app/api/recipes/access/rou
 import {GET as readSession,POST as signIn} from '../app/api/recipes/session/route.js';
 import {issueRecipeSession,passwordRecord} from './recipe-auth.mjs';
 import {viewerCatalog} from './recipe-workflow.mjs';
+import {changeRecipeUsers} from './recipe-users.mjs';
 import {GET as listDownloads,POST as downloadRecipes} from '../app/api/recipes/export/route.js';
 
 const origin='http://localhost:3000';
@@ -20,6 +21,20 @@ const session=cookie=>readSession(request('/api/recipes/session',{cookie}));
 const access=(cookie,body)=>saveAccess(request('/api/recipes/access',{cookie,body}));
 const cookieFrom=response=>response.headers.get('set-cookie')?.split(';')[0];
 
+test('Producto puede delegar Anuncios sin dar edición de Producto',()=>{
+ const master={id:'master',email:'producto@bogati.ec',role:'admin',credentialVersion:'1'};
+ const editor={id:'editor',email:'editor@example.invalid',role:'admin',credentialVersion:'1'};
+ const target={id:'marketing',email:'marketing@example.invalid',role:'viewer',credentialVersion:'1'};
+ const state={secret:'test-announcement-roles',users:[master,editor,target]};
+ const signed=user=>request('/api/recipes/access',{cookie:'recipe_session='+issueRecipeSession({...state,user,role:user.role},user.email)});
+ const update={action:'updateUser',id:target.id,phone:'',role:'viewer',canChangePassword:false,announcementRole:'publisher'};
+ assert.throws(()=>changeRecipeUsers(state,update,signed(editor)),{status:403});
+ const updated=changeRecipeUsers(state,update,signed(master));
+ assert.equal(updated.users[2].role,'viewer');
+ assert.equal(updated.users[2].announcementRole,'publisher');
+ assert.throws(()=>changeRecipeUsers(updated,{...update,convenios:'pdv'},signed(master)),{status:400});
+});
+
 test('individual accounts enforce roles, password permissions and independent session revocation',async()=>{
  const folder=mkdtempSync(path.join(tmpdir(),'bogati-users-'));
  const previous=process.env.RECIPE_ACCESS_FILE;
@@ -31,7 +46,7 @@ test('individual accounts enforce roles, password permissions and independent se
   const create=await access(admin,{action:'createUser',email:' PDV@EXAMPLE.INVALID ',phone:'+593 99 123 4567',role:'viewer',password:'inicial-123',canChangePassword:false});
   assert.equal(create.status,200);
   const [user]=(await create.json()).users;
-  assert.deepEqual(Object.keys(user).sort(),['canChangePassword','canExportRecipes','email','horeca','id','phone','role']);
+  assert.deepEqual(Object.keys(user).sort(),['announcementRole','canChangePassword','canExportRecipes','email','horeca','id','phone','role']);
   assert.equal(user.canExportRecipes,false);
   assert.equal(user.horeca,'none');
   assert.equal(user.email,'pdv@example.invalid');

@@ -85,7 +85,7 @@ export default function CrmNotifications({email,onOpen}) {
   const count=alerts.filter(item=>!item.read).length;
   return <div className="crm-notifications" data-sound-played={soundPlayed||undefined}>
     <button type="button" className="crm-bell" aria-label={`Avisos de Horeca (${count})`} aria-expanded={open} onClick={()=>setOpen(value=>!value)}><Bell size={19}/>{count>0&&<b>{count}</b>}</button>
-    {open&&<section className="crm-alert-list" aria-label="Avisos de Horeca"><h2>Avisos de Horeca</h2><button className="crm-quiet" onClick={toggleSound}><Volume2 size={15}/>{sound?'Silenciar avisos':'Activar y probar sonido'}</button>
+    {open&&<section className="crm-alert-list" aria-label="Avisos de Horeca"><header><h2>Avisos de Horeca</h2><button aria-label="Cerrar bandeja de avisos" onClick={()=>setOpen(false)}><X size={17}/></button></header><button className="crm-quiet" aria-pressed={sound} onClick={toggleSound}><Volume2 size={15}/>{sound?'Sonido activado · Silenciar':'Sonido desactivado · Activar y probar'}</button>
       {alerts.length?alerts.map(item=><button key={item.id} className="crm-alert-item" onClick={()=>visit(item)}><strong>{item.title}</strong><small>{item.contact} · {crmDate(item.dueAt)}{item.read?'':' · Nuevo'}</small></button>):<p>Sin tareas por avisar.</p>}
     </section>}
     {banner&&<aside className="crm-alert-banner" role="alert"><Bell size={19}/><div><small>Horeca · Recordatorio</small><strong>{banner.title}</strong><span>{banner.contact}</span><button onClick={()=>visit(banner)}>Ir a la tarea</button></div><button aria-label="Cerrar aviso" onClick={()=>setBanner(null)}><X size={16}/></button></aside>}

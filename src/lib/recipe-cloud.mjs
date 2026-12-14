@@ -9,7 +9,7 @@ export function cloudCredentials(){
 }
 export async function supabaseRows(table,query,{method='GET',body,fetcher=fetch,prefer='return=representation'}={}){
  const {url,key}=cloudCredentials();
- const moduleName=table.startsWith('convenios_')?'Convenios':table==='horeca_crm_store'?'CRM de Horeca':'Producto';
+ const moduleName=table.startsWith('convenios_')?'Convenios':table==='horeca_crm_store'?'CRM de Horeca':table==='announcements_store'?'Anuncios':'Producto';
  if(!url||!key)throw new RecipeError('Falta configurar Supabase para '+moduleName+'.',503,'supabase_config_missing');
  const headers={apikey:key,'Content-Type':'application/json',Prefer:prefer};
  if(!key.startsWith('sb_secret_'))headers.Authorization='Bearer '+key;

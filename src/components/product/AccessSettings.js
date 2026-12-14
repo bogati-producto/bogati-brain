@@ -3,6 +3,7 @@
 import {useEffect,useId,useRef,useState} from 'react';
 import {ArrowLeft,Check,Eye,EyeOff,History,KeyRound,MapPin,Pencil,Search,ShieldCheck,UserPlus,UserRound} from 'lucide-react';
 import {searchable} from '../../lib/convenio-display.mjs';
+import {announcementRoles} from '../../lib/announcement-access.mjs';
 import './access.css';
 
 const roleLabels={admin:'Edición',viewer:'Solo consulta'};
@@ -213,6 +214,11 @@ export default function AccessSettings({onLogout,onUsersChange}){
          <label className="access-checkbox"><input type="checkbox" name="crmCampaigns" defaultChecked={user?.crmCampaigns===true}/>Ver campañas y sus resultados</label>
         </>}
         {pdvs&&<ConvenioField role={role} permission={convenioPermission} onPermissionChange={setConvenioPermission}/>}
+        {managesExports&&<label>Anuncios<select key={convenioPermission==='pdv'?'pdv':'internal'} name="announcementRole"
+         defaultValue={convenioPermission==='pdv'?'none':user?.announcementRole||'none'}
+         disabled={convenioPermission==='pdv'||user?.email==='producto@bogati.ec'}>
+         {Object.entries(announcementRoles).map(([value,label])=><option key={value} value={value}>{label}</option>)}
+        </select></label>}
        </div>
        {pdvs&&convenioPermission==='pdv'&&<PdvPicker pdvs={pdvs} pdvId={pdvId} onChange={setPdvId}/>}
        {managesExports&&<label className="access-checkbox"><input type="checkbox" name="canExportRecipes" defaultChecked={user?.canExportRecipes===true}/>Permitir exportar recetas a Excel, incluidos costos y catálogo completo</label>}

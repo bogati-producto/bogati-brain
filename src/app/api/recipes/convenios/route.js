@@ -86,6 +86,10 @@ async function handle(request){
   }
   const records=await store.read();
   const now=new Date();
+  if(query.has('announcementDestination')){
+   const offers=pdv?pdvOffers(records,pdv.id,now):activeStaffOffers(records,directory,now);
+   return Response.json({options:[...new Map(offers.map(row=>[row.id,{id:row.id,name:row.details.title,detail:row.details.partner}])).values()]},{headers});
+  }
   if(pdv){
    return Response.json({permission:'pdv',pdv,checkedAt:now.toISOString(),
     records:pdvOffers(records,pdv.id,now).map(linkOffer),

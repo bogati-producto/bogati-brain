@@ -10,10 +10,15 @@ import './crm.css';
 
 const sections=['Contactos','Negociaciones','Tareas','Campañas'];
 const normalize=value=>value.toLowerCase().normalize('NFD').replace(/\p{Diacritic}/gu,'');
+const percent=new Intl.NumberFormat("es-EC",{style:"percent",maximumFractionDigits:1});
 const received=deal=>deal.payments.reduce((sum,payment)=>sum+(payment.voidedAt?0:payment.amount),0);
 
+function RecordShortcuts({onActivity}){
+  return <nav className="crm-record-shortcuts" aria-label="Atajos de la ficha"><button className="crm-primary" onClick={onActivity}>Registrar actividad</button><a href="#crm-activity">Ver historial</a><a href="#crm-related">Ver relacionados</a></nav>;
+}
+
 function Timeline({rows, onRegister, renderEntry}) {
-  return <section className="crm-contact-panel crm-contact-activity" aria-label="Actividad">
+  return <section id="crm-activity" className="crm-contact-panel crm-contact-activity" aria-label="Actividad">
     <header><h3>Historial de actividades</h3><button className="crm-primary" onClick={onRegister}><Plus size={15}/> Registrar actividad</button></header>
     {rows.length?<ol className="crm-contact-timeline">{rows.map(row=><li key={row.id}>
       <Clock3 size={15} aria-hidden="true"/><div><strong>{row.kind}</strong><p>{row.detail}</p>{renderEntry?.(row)}<small>{row.by} · {crmDate(row.at)}</small></div>
@@ -36,11 +41,12 @@ function RelatedTasks({rows,onOpen,onNew}) {
   </section>;
 }
 
-export default function HorecaCrm({focusTask}) {
-  const [data,setData]=useState(null), [tab,setTab]=useState(focusTask?'Tareas':'Contactos'), [scope,setScope]=useState('all');
-  const [contactId,setContact]=useState(null), [dealId,setDeal]=useState(null), [taskId,setTask]=useState(null), [query,setQuery]=useState('');
+export default function HorecaCrm({focusTask,focusContact,focusCampaign}) {
+  const [data,setData]=useState(null), [tab,setTab]=useState(focusTask?'Tareas':focusCampaign?'Campañas':'Contactos'), [scope,setScope]=useState('all');
+  const [contactId,setContact]=useState(focusContact||null), [dealId,setDeal]=useState(null), [taskId,setTask]=useState(null), [query,setQuery]=useState('');
   const [form,setForm]=useState(null), [quotes,setQuotes]=useState([]), [busy,setBusy]=useState(false), [error,setError]=useState('');
   const [previewQuote,setPreviewQuote]=useState(null);
+  const [ownerFilter,setOwnerFilter]=useState(''), [campaignId,setCampaign]=useState(focusCampaign||null);
   const [loadVersion,setLoadVersion]=useState(0);
   const [now,setNow]=useState(Date.now);
   const pendingTask=useRef(focusTask);
@@ -68,7 +74,7 @@ export default function HorecaCrm({focusTask}) {
     return ()=>{controller.abort();clearInterval(timer);};
   },[loadVersion,busy,form]);
 
-  function selectTab(value){setTab(value);setContact(null);setDeal(null);setTask(null);setQuery('');setPreviewQuote(null);}
+  function selectTab(value){setTab(value);setContact(null);setDeal(null);setTask(null);setQuery('');setOwnerFilter('');setCampaign(null);setPreviewQuote(null);}
   async function save(action,close=true) {
     if(busy)return;
     setBusy(true);setError('');
@@ -111,6 +117,23 @@ export default function HorecaCrm({focusTask}) {
   const dealsById=new Map(contactDeals.map(row=>[row.id,row]));
   const contactHistory=contact?data.history.filter(row=>row.contactId===contact.id).reverse():[];
   const taskDeal=selectedTask?contactDeals.find(row=>row.id===selectedTask.dealId):null;
+  const filteredContacts=data?.contacts.filter(row=>(scope==='all'||(scope==='mine'?row.owner===data.me:row.shared.includes(data.me)))&&normalize(`${row.name} ${row.company} ${row.email} ${row.phone}`).includes(normalize(query.trim())))||[];
+  const contactsById=new Map(data?.contacts.map(row=>[row.id,row]));
+  const filteredDeals=data?.deals.filter(row=>{
+    const customer=contactsById.get(row.contactId);
+    return (!ownerFilter||customer?.owner===ownerFilter)&&normalize([row.title,customer?.name,customer?.company].join(' ')).includes(normalize(query.trim()));
+  })||[];
+  const campaign=data?.report?.find(row=>row.id===campaignId);
+  const editDeal=mode=>edit({type:'deal',mode,item:deal,contact});
+  const nextDealAction={
+    Nuevo:['Registrar primer contacto',()=>edit({type:'activity',contact,deal})],
+    Contactado:['Registrar seguimiento',()=>edit({type:'activity',contact,deal})],
+    'Lista enviada':['Programar seguimiento',()=>edit({type:'task',contact,deal})],
+    'Pedido confirmado':['Vincular cotización',()=>edit({type:'quote',contact,deal})],
+    'Cotización enviada':['Registrar factura',()=>editDeal('invoice')],
+    'Esperando pago':['Registrar abono',()=>edit({type:'payment',contact,deal})],
+    Ganado:['Actualizar entrega',()=>editDeal('delivery')],
+  }[deal?.stage];
   const quoteButton=quote=><button className="crm-link" onClick={()=>setPreviewQuote(quote)}><FileText size={14} aria-hidden="true"/>{quote.number}</button>;
   const dealQuotes=new Map(deal?.quotes.map(quote=>[quote.id,quote]));
   const legacyQuoteLinks=new Map(deal?.quotes.map(quote=>[`Vinculada ${quote.number}`,quote]));
@@ -129,33 +152,57 @@ export default function HorecaCrm({focusTask}) {
     {data&&<nav className="crm-tabs" aria-label="CRM Horeca">{sections.filter(section=>section!=='Campañas'||data.report).map(section=><button key={section} aria-pressed={activeTab===section} onClick={()=>selectTab(section)}>{section}</button>)}</nav>}
     {!form&&error&&<p className="crm-error" role="alert">{error}</p>}
     {!data&&!error&&<p role="status">Cargando CRM…</p>}
+    {data&&((contactId&&!contact)||(campaignId&&!campaign))&&<p className="crm-empty">La ficha solicitada ya no está disponible para tu cuenta.</p>}
     {data&&!contact&&activeTab==='Contactos'&&<>
       <div className="crm-toolbar"><label><Search size={16}/><input aria-label="Buscar contactos" placeholder="Buscar por nombre, empresa, correo o celular" value={query} onChange={event=>setQuery(event.target.value)}/></label><select aria-label="Cartera" value={scope} onChange={event=>setScope(event.target.value)}><option value="all">Contactos visibles</option><option value="mine">Mi cartera</option><option value="shared">Compartidos conmigo</option></select><button className="crm-primary" onClick={()=>edit({type:'contact'})}><Plus size={16}/> Nuevo contacto</button></div>
       <div className="crm-table"><table><thead><tr>{['Contacto','Empresa','Ciudad','Responsable','Negociaciones'].map(name=><th key={name}>{name}</th>)}</tr></thead><tbody>
-        {data.contacts.filter(row=>(scope==='all'||(scope==='mine'?row.owner===data.me:row.shared.includes(data.me)))&&normalize(`${row.name} ${row.company} ${row.email} ${row.phone}`).includes(normalize(query))).map(row=><tr key={row.id}><td><button className="crm-link" onClick={()=>setContact(row.id)}>{row.name}</button><small>{row.duplicate?'Posible duplicado':row.email||row.phone}</small></td><td>{row.company}</td><td>{row.city}</td><td>{userName(row.owner)}{row.shared.length>0&&<small>+{row.shared.length} compartido(s)</small>}</td><td>{data.deals.filter(item=>item.contactId===row.id).length}</td></tr>)}
-      </tbody></table>{!data.contacts.length&&<p className="crm-empty">Agrega el primer contacto de Horeca.</p>}</div>
+        {filteredContacts.map(row=><tr key={row.id}><td><button className="crm-link" onClick={()=>setContact(row.id)}>{row.name}</button><small>{row.duplicate?'Posible duplicado':row.email||row.phone}</small></td><td>{row.company}</td><td>{row.city}</td><td>{userName(row.owner)}{row.shared.length>0&&<small>+{row.shared.length} compartido(s)</small>}</td><td>{data.deals.filter(item=>item.contactId===row.id).length}</td></tr>)}
+      </tbody></table>{!filteredContacts.length&&<div className="crm-empty">{data.contacts.length?"No encontramos contactos.":"Agrega el primer contacto de Horeca."} {data.contacts.length>0&&<button className="crm-link" onClick={()=>{setScope("all");setQuery("");}}>Limpiar filtros</button>}</div>}</div>
     </>}
-    {data&&!contact&&activeTab==='Negociaciones'&&<><div className="crm-toolbar"><h2>Negociaciones por etapa</h2><button className="crm-primary" disabled={!data.contacts.length} onClick={()=>edit({type:'deal'})}><Plus size={16}/> Nueva negociación</button></div><div className="crm-board">{crmStages.map(stage=>{
-      const cards=data.deals.filter(row=>row.stage===stage);
+    {data&&!contact&&activeTab==='Negociaciones'&&<><div className="crm-toolbar"><h2>Negociaciones por etapa</h2><button className="crm-primary" disabled={!data.contacts.length} onClick={()=>edit({type:'deal'})}><Plus size={16}/> Nueva negociación</button></div><div className="crm-toolbar"><label><Search size={16}/><input aria-label="Buscar negociaciones" placeholder="Buscar por cliente o negociación" value={query} onChange={event=>setQuery(event.target.value)}/></label><select aria-label="Responsable" value={ownerFilter} onChange={event=>setOwnerFilter(event.target.value)}><option value="">Todos los responsables</option>{data.users.filter(user=>data.contacts.some(row=>row.owner===user.id)).map(user=><option key={user.id} value={user.id}>{user.email}</option>)}</select></div>
+    {!filteredDeals.length&&<p className="crm-empty">{data.deals.length?'No encontramos negociaciones con estos filtros.':'Aún no hay negociaciones.'}</p>}
+    <div className="crm-board">{crmStages.map(stage=>{
+      const cards=filteredDeals.filter(row=>row.stage===stage);
       return <section key={stage}><h3>{stage} <span>{cards.length}</span></h3>{cards.map(row=><button key={row.id} onClick={()=>openDeal(row)}><strong>{row.title}</strong><small>{contactName(row.contactId)}</small><span>{crmMoney(row.gross)}</span></button>)}</section>;
     })}</div></>}
-    {data&&!contact&&activeTab==='Campañas'&&data.report&&<><div className="crm-toolbar"><h2>Resultados por campaña</h2>{data.canManageCampaigns&&<button className="crm-primary" onClick={()=>edit({type:'campaign'})}><Plus size={16}/> Nueva campaña</button>}</div><div className="crm-table"><table><thead><tr>{['Campaña','Inversión','Leads','Compradores','Conversión','Venta sin IVA','Venta con IVA','Cobrado','Saldo'].map(label=><th key={label}>{label}</th>)}</tr></thead><tbody>{data.report.map(row=><tr key={row.id}><td>{data.canManageCampaigns?<button className="crm-link" onClick={()=>edit({type:'campaign',item:row})}>{row.name}</button>:row.name}</td><td>{crmMoney(row.investment)}</td><td>{row.leads}</td><td>{row.buyers}</td><td>{new Intl.NumberFormat('es-EC',{style:'percent',maximumFractionDigits:1}).format(row.conversion)}</td><td>{crmMoney(row.net)}</td><td>{crmMoney(row.gross)}</td><td>{crmMoney(row.paid)}</td><td>{crmMoney(row.balance)}</td></tr>)}</tbody></table>{!data.report.length&&<p className="crm-empty">Crea una campaña para medir su conversión.</p>}</div></>}
+    {data&&!contact&&activeTab==='Campañas'&&data.report&&(campaign?<article className="crm-contact-panel crm-campaign-detail">
+      <button className="crm-link" onClick={()=>setCampaign(null)}><ArrowLeft size={16}/> Volver a campañas</button>
+      <header><h2>{campaign.name}</h2>{data.canManageCampaigns&&<button onClick={()=>edit({type:'campaign',item:campaign})}>Editar campaña</button>}</header>
+      <dl className="crm-metrics">{field('Contactos',String(campaign.leads))}{field('Compradores',String(campaign.buyers))}{field('Conversión',percent.format(campaign.conversion))}{field('Cobrado',crmMoney(campaign.paid))}{field('Inversión',crmMoney(campaign.investment))}{field('Venta sin IVA',crmMoney(campaign.net))}{field('Venta con IVA',crmMoney(campaign.gross))}{field('Saldo',crmMoney(campaign.balance))}</dl>
+      <p className="crm-contact-empty">Conversión = compradores únicos con una negociación ganada ÷ contactos de la campaña.</p>
+      <div className="crm-campaign-lists">
+        <section><h3>Contactos de la campaña</h3><ul className="crm-related-list">{data.contacts.filter(row=>row.campaignIds.includes(campaign.id)).map(row=><li key={row.id}><button className="crm-link" onClick={()=>openContact(row.id)}>{row.name}</button></li>)}</ul></section>
+        <section><h3>Ventas ganadas</h3><ul className="crm-related-list">{data.deals.filter(row=>row.campaignId===campaign.id&&row.stage==='Ganado').map(row=><li key={row.id}><button className="crm-link" onClick={()=>openDeal(row)}>{row.title}</button><small>{contactName(row.contactId)} · {crmMoney(row.gross)}</small></li>)}</ul></section>
+      </div>
+      <p className="crm-contact-empty">El detalle muestra los registros que tu cuenta puede abrir.</p>
+    </article>:<>
+      <div className="crm-toolbar"><h2>Resultados por campaña</h2>{data.canManageCampaigns&&<button className="crm-primary" onClick={()=>edit({type:'campaign'})}><Plus size={16}/> Nueva campaña</button>}</div>
+      <div className="crm-table"><table><thead><tr>{['Campaña','Contactos','Compradores','Conversión','Cobrado'].map(label=><th scope="col" key={label}>{label}</th>)}</tr></thead>
+        <tbody>{data.report.map(row=><tr key={row.id}><td><button className="crm-link" onClick={()=>setCampaign(row.id)}>{row.name}</button></td><td>{row.leads}</td><td>{row.buyers}</td><td>{percent.format(row.conversion)}</td><td>{crmMoney(row.paid)}</td></tr>)}</tbody>
+      </table>{!data.report.length&&<p className="crm-empty">Aún no hay campañas.</p>}</div>
+    </>)}
     {data&&!contact&&activeTab==='Tareas'&&<><div className="crm-toolbar"><h2>Tareas y recordatorios</h2><button className="crm-primary" disabled={!data.contacts.length} onClick={()=>edit({type:'task'})}><Bell size={16}/> Programar tarea</button></div>
-      {taskGroups.map(([label,rows])=><section className="crm-task-group" key={label}><h3>{label} <small>{rows.length}</small></h3>{rows.map(task=><div className="crm-task" key={task.id}><div><button className="crm-link" onClick={()=>openTask(task)}>{task.title}</button><small>{contactName(task.contactId)} · {crmDate(task.dueAt)}</small></div>{!task.doneAt&&<><button onClick={()=>edit({type:'task',item:task})}>Posponer</button><button disabled={busy} onClick={()=>save({type:'completeTask',id:task.id})}><Check size={15}/> Completar</button></>}</div>)}</section>)}</>}
+      {!tasks.length&&<p className="crm-empty">Aún no hay tareas programadas.</p>}
+      {taskGroups.filter(([,rows])=>rows.length).map(([label,rows])=><details open={label!=='Completadas'} className="crm-task-group" data-group={label} key={label}><summary>{label} <small>{rows.length}</small></summary>{rows.map(task=>{
+        const linkedDeal=data.deals.find(row=>row.id===task.dealId);
+        return <div className="crm-task" key={task.id}><div><button className="crm-link" onClick={()=>openTask(task)}>{task.title}</button><small>{contactName(task.contactId)}{linkedDeal?' · '+linkedDeal.title:''}</small><small>{task.doneAt?'Completada '+crmDate(task.doneAt):'Vence '+crmDate(task.dueAt)+' · Aviso '+crmDate(task.remindAt||task.dueAt)}</small></div>{!task.doneAt&&<><button onClick={()=>edit({type:'task',item:task})}>Posponer</button><button disabled={busy} onClick={()=>save({type:'completeTask',id:task.id})}><Check size={15}/> Completar</button></>}</div>;
+      })}</details>)}</>}
 
     {contact&&!deal&&!selectedTask&&<article className="crm-contact-record" aria-label={`Ficha de ${contact.name}`}>
       <button className="crm-link crm-record-back" onClick={()=>{setDeal(null);setContact(null);}}><ArrowLeft size={16}/>Volver a la lista</button>
+      <RecordShortcuts onActivity={()=>edit({type:"activity",contact})}/>
+      <button className="crm-link crm-mobile-only" onClick={()=>edit({type:"deal",contact})}>Nueva negociación</button>
       <div className="crm-contact-grid">
         <section className="crm-contact-panel crm-contact-profile" aria-label="Datos del contacto">
           <header><small>{contact.company||'Contacto Horeca'}</small><h2>{contact.name}</h2><button onClick={()=>edit({type:'contact',item:contact})}>Editar contacto</button></header>
           <dl>{field('Responsable',userName(contact.owner))}{contact.shared.length>0&&field('Compartido con',contact.shared.map(userName).join(', '))}{field('Correo',contact.email)}{field('Celular',contact.phone)}{field('Ciudad',contact.city)}{field('Tipo de negocio',contact.businessType)}{field('Interés',contact.interest)}{field('Fuente',contact.source)}</dl>
-          {(contact.canManage||contact.duplicate)&&<div className="crm-row-actions">
+          {(contact.canManage||contact.duplicate)&&<details className="crm-contact-actions"><summary>Administrar contacto</summary><div className="crm-row-actions">
             {contact.canManage&&<><button onClick={()=>edit({type:'share',contact})}>Compartir</button><button onClick={()=>edit({type:'transfer',contact})}>Transferir</button><button disabled={contactDeals.length>0} onClick={()=>edit({type:'deleteContact',contact})}>Eliminar contacto</button></>}
             {contact.duplicate&&<button onClick={()=>edit({type:'merge',contact})}>Fusionar duplicado · {contact.duplicate.createdBy}</button>}
-          </div>}
+          </div></details>}
         </section>
         <Timeline rows={contactHistory} onRegister={()=>edit({type:'activity',contact})} renderEntry={row=>activityContext(row,true)}/>
-        <aside className="crm-contact-related" aria-label="Registros relacionados">
+        <aside id="crm-related" className="crm-contact-related" aria-label="Registros relacionados">
           <section className="crm-contact-panel"><header><h3>Negociaciones <span>{contactDeals.length}</span></h3><button className="crm-link" aria-label="Nueva negociación" onClick={()=>edit({type:'deal',contact})}><Plus size={15}/> Nueva</button></header>
             {contactDeals.length?<ul className="crm-related-list">{contactDeals.map(row=><li key={row.id}><button className="crm-link" onClick={()=>openDeal(row)}>{row.title}</button><small>{row.stage} · {crmMoney(row.gross)}</small></li>)}</ul>:<p className="crm-contact-empty">Sin negociaciones.</p>}
           </section>
@@ -169,6 +216,8 @@ export default function HorecaCrm({focusTask}) {
 
     {contact&&deal&&<article aria-label={`Ficha de ${deal.title}`}>
       <RecordPath items={[{label:'Negociaciones',open:()=>selectTab('Negociaciones')},{label:contact.name,open:()=>openContact(contact.id)},{label:deal.title}]}/>
+      <div className="crm-stage-bar"><strong>{deal.stage}</strong>{nextDealAction&&<button className="crm-primary" onClick={nextDealAction[1]}>{nextDealAction[0]}</button>}{deal.stage==='Cotización emitida'&&<a className="crm-link" href="#crm-quotes">Ver cotizaciones para marcar el envío</a>}{deal.stage!=='Ganado'&&<button onClick={()=>editDeal('stage')}>Cambiar etapa</button>}</div>
+      <RecordShortcuts onActivity={()=>edit({type:'activity',contact,deal})}/>
       <div className="crm-contact-grid">
         <section className="crm-contact-panel crm-contact-profile" aria-label="Datos de la negociación">
           <header><h2>{deal.title}</h2><button onClick={()=>edit({type:'deal',item:deal,contact})}>Editar negociación</button></header>
@@ -180,11 +229,17 @@ export default function HorecaCrm({focusTask}) {
           const quote=dealQuotes.get(row.quoteId)||(row.kind==='Cotización'?legacyQuoteLinks.get(row.detail):null);
           return quote?<p>{quoteButton(quote)}</p>:activityContext(row,false);
         }}/>
-        <aside className="crm-contact-related" aria-label="Registros relacionados">
+        <aside id="crm-related" className="crm-contact-related" aria-label="Registros relacionados">
           <section className="crm-contact-panel"><header><h3>Contacto</h3></header><button className="crm-link" onClick={()=>openContact(contact.id)}>{contact.name}</button></section>
           <section className="crm-contact-panel"><header><h3>Campaña</h3></header><p>{campaignName(deal.campaignId)}</p></section>
-          <section className="crm-contact-panel"><header><h3>Cotizaciones <span>{deal.quotes.length}</span></h3></header><button className="crm-link" disabled={busy} onClick={()=>edit({type:'quote',contact,deal})}>Vincular cotización del Historial</button>
-            <ul className="crm-related-list">{deal.quotes.map(quote=><li key={quote.id}>{quoteButton(quote)}<small>{quote.volume} L</small></li>)}</ul>
+          <section id="crm-quotes" className="crm-contact-panel"><header><h3>Cotizaciones <span>{deal.quotes.length}</span></h3></header><button className="crm-link" disabled={busy} onClick={()=>edit({type:'quote',contact,deal})}>Vincular cotización del Historial</button>
+            <ul className="crm-related-list">{deal.quotes.map(quote=><li key={quote.id}>{quoteButton(quote)}<small>{quote.volume} L · {crmMoney(Math.round(quote.total*100))}</small>
+                {deal.activeQuoteId===quote.id&&<small><strong>Seleccionada para la venta</strong></small>}
+                <small>{quote.sentAt?'Enviada · '+crmDate(quote.sentAt):'Envío sin registrar'}</small>
+                <div className="crm-row-actions">
+                  {!quote.sentAt&&<button disabled={busy} onClick={()=>save({type:'sendQuote',dealId:deal.id,quoteId:quote.id})}>Marcar como enviada</button>}
+                  {deal.activeQuoteId!==quote.id&&!deal.invoice&&!deal.payments.some(payment=>!payment.voidedAt)&&<button disabled={busy} onClick={()=>save({type:'selectQuote',dealId:deal.id,quoteId:quote.id})}>Usar para la venta</button>}
+                </div></li>)}</ul>
           </section>
           <RelatedTasks rows={contactTasks} onOpen={openTask} onNew={()=>edit({type:'task',contact,deal})}/>
           {contactDeals.length>1&&<section className="crm-contact-panel"><header><h3>Otras negociaciones</h3></header><ul className="crm-related-list">{contactDeals.filter(row=>row.id!==deal.id).map(row=><li key={row.id}><button className="crm-link" onClick={()=>openDeal(row)}>{row.title}</button><small>{row.stage}</small></li>)}</ul></section>}
@@ -193,6 +248,7 @@ export default function HorecaCrm({focusTask}) {
     </article>}
     {contact&&selectedTask&&<article aria-label={`Ficha de ${selectedTask.title}`}>
       <RecordPath items={[{label:'Tareas',open:()=>selectTab('Tareas')},{label:contact.name,open:()=>openContact(contact.id)},...(taskDeal?[{label:taskDeal.title,open:()=>openDeal(taskDeal)}]:[]),{label:selectedTask.title}]}/>
+      <RecordShortcuts onActivity={()=>edit({type:'activity',contact,task:selectedTask})}/>
       <div className="crm-contact-grid">
         <section className="crm-contact-panel crm-contact-profile" aria-label="Datos de la tarea">
           <header><h2>{selectedTask.title}</h2></header>
@@ -200,7 +256,7 @@ export default function HorecaCrm({focusTask}) {
           {!selectedTask.doneAt&&<div className="crm-row-actions"><button onClick={()=>edit({type:'task',item:selectedTask})}>Posponer</button><button disabled={busy} onClick={()=>save({type:'completeTask',id:selectedTask.id})}><Check size={15}/> Completar</button></div>}
         </section>
         <Timeline rows={contactHistory.filter(row=>row.taskId===selectedTask.id)} onRegister={()=>edit({type:'activity',contact,task:selectedTask})}/>
-        <aside className="crm-contact-related" aria-label="Registros relacionados">
+        <aside id="crm-related" className="crm-contact-related" aria-label="Registros relacionados">
           <section className="crm-contact-panel"><header><h3>Contacto</h3></header><button className="crm-link" onClick={()=>openContact(contact.id)}>{contact.name}</button></section>
           <section className="crm-contact-panel"><header><h3>Negociación</h3></header>{taskDeal?<button className="crm-link" onClick={()=>openDeal(taskDeal)}>{taskDeal.title}</button>:<p className="crm-contact-empty">Sin negociación vinculada.</p>}</section>
           <section className="crm-contact-panel"><header><h3>Campaña</h3></header><p>{campaignName(taskDeal?.campaignId)}</p></section>

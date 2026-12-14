@@ -354,8 +354,8 @@ function ManageOffer({record,action,busy,error,onClose,onAction}){
  </QuickDialog>;
 }
 
-export default function ConveniosWorkspace({permission,actor}){
- const [data,setData]=useState(null),[selected,setSelected]=useState(null),[query,setQuery]=useState('');
+export default function ConveniosWorkspace({permission,actor,initialOfferId}){
+ const [data,setData]=useState(null),[selected,setSelected]=useState(initialOfferId?{id:initialOfferId,view:'active'}:null),[query,setQuery]=useState('');
  const [preview,setPreview]=useState(false);
  const [replicating,setReplicating]=useState(false);
  const [management,setManagement]=useState('');
@@ -533,6 +533,7 @@ export default function ConveniosWorkspace({permission,actor}){
    </div>}
   </>}
   {data&&selected&&<>
+   {!record&&!newOffer&&<p className="cv-notice" role="status">El convenio enlazado ya no está disponible para tu cuenta.</p>}
    {returned&&<p className="cv-error"><strong>Corrección solicitada</strong> · {returned.note}</p>}
    {editing&&<div hidden={preview}><OfferEditor key={staffRecord?staffRecord.id+':'+staffRecord.revision:'new'} record={staffRecord} directory={data.directory} coordinator={coordinator} newType={selected.type} onSave={act} busy={busy}/></div>}
    {record&&publishedDetail&&<><CheckoutOverview key={record.id+':'+record.version} offer={record}/><details className="cv-panel cv-disclosure cv-checkout-conditions"><summary>Ver condiciones y arte</summary><OfferContents offer={record} locations={isPdv?[data.pdv.name]:publishedLocations(record)}/></details></>}
