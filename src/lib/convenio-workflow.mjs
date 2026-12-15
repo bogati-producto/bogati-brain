@@ -209,10 +209,10 @@ export function changeOffer(record,body,actor,pdvs,now=new Date()){
    assert(!record.archived,'Restaura la ficha antes de duplicarla.',409);
    copiedArtwork=latest(record).details.artwork;
   }else assert(!record,'Esa ficha ya existe.',409);
-  next={id:randomUUID(),author:actor.email,revision:0,activity:[],versions:[newVersion(draftDetails(body.details,pdvs,coordinator,{requester:actor.email,copiedArtwork}),1)]};
+  next={id:randomUUID(),author:actor.email,authorName:actor.name,revision:0,activity:[],versions:[newVersion(draftDetails(body.details,pdvs,coordinator,{requester:actor.email,copiedArtwork}),1)]};
   if(body.copyArtwork===true&&body.replica===true)next.replicatedFrom={id:record.id,title:latest(record).details.title};
   if(body.submitNow===true){
-   next.activity.push({action:'create',version:1,at,actor:actor.email,note:'',pdvIds:[]});
+   next.activity.push({action:'create',version:1,at,actor:actor.email,actorName:actor.name,note:'',pdvIds:[]});
    submit(latest(next));
   }
  }else{

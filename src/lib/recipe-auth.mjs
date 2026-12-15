@@ -17,6 +17,10 @@ export function issueRecipeSession(c,actor='Responsable no declarado'){
  const value=Buffer.from(JSON.stringify(payload)).toString('base64url');
  return `${value}.${createHmac('sha256',c.secret).update(value).digest('hex')}`;
 }
+export function accountName(u){
+ if(u.convenios==='pdv')return u.pdvName||u.pdvId?.replaceAll('-',' ').toUpperCase()||'PDV';
+ return u.name?.trim()||(u.email==='producto@bogati.ec'?'Eduardo Naula':'');
+}
 export function recipeSession(req,c=accessConfig()){
  const token=req.headers.get('cookie')?.split(';').map(s=>s.trim()).find(s=>s.startsWith('recipe_session='))?.slice(15);
  if(!c||!token)return null;
@@ -27,13 +31,13 @@ export function recipeSession(req,c=accessConfig()){
  try{
   const s=JSON.parse(Buffer.from(parts[0],'base64url').toString());
   if(!(s.expires>Date.now())||!['admin','viewer'].includes(s.role)||typeof s.actor!=='string')return null;
-  if(!s.userId)return s;
+  if(!s.userId)return c.users?.length?null:s;
   const user=c.users?.find(u=>u.id===s.userId);
   if(!user||user.role!==s.role||user.credentialVersion!==s.credentialVersion)return null;
-  return {...s,actor:user.email,email:user.email,canChangePassword:user.canChangePassword===true,horeca:horecaPermission(user.horeca),convenios:user.convenios,pdvId:user.pdvId,development:canUseDevelopment(user),announcementRole:announcementRole(user),...(crmRole(user)!=='none'?{crmRole:crmRole(user),crmCampaigns:crmCampaigns(user)}:{})};
+  return {...s,name:accountName(user),actor:user.email,email:user.email,canChangePassword:user.canChangePassword===true,horeca:horecaPermission(user.horeca),convenios:user.convenios,pdvId:user.pdvId,development:canUseDevelopment(user),announcementRole:announcementRole(user),...(crmRole(user)!=='none'?{crmRole:crmRole(user),crmCampaigns:crmCampaigns(user)}:{})};
  }catch{return null;}
 }
-export const recipeEditor=(req,c=accessConfig())=>{const s=recipeSession(req,c);return s?.role==='admin'?s.actor:null;};
+export const recipeEditor=(req,c=accessConfig())=>{const s=recipeSession(req,c);return s?.role==='admin'?(s.name ? s.name+' · '+s.email : s.actor):null;};
 export function changedAccess(b,c=accessConfig()){if(!c||typeof b.currentPassword!=='string'||b.currentPassword.length>200||!matches(b.currentPassword,c.admin||c))throw new RecipeError('Clave actual incorrecta.',403);if(!['admin','viewer'].includes(b.role)||typeof b.password!=='string'||b.password.length<3||b.password.length>200)throw new RecipeError('Elige rol y clave de 3 a 200 caracteres.');if(matches(b.password,b.role==='admin'?c.viewer:c.admin||c))throw new RecipeError('Las claves deben ser diferentes.');const next={...c,admin:c.admin||{salt:c.salt,hash:c.hash},[b.role]:passwordRecord(b.password),secret:randomBytes(48).toString('hex'),updatedAt:new Date().toISOString()};delete next.hash;delete next.salt;return next;}
 export function updateAccessRecord(transform){
  const next=transform(accessConfig());

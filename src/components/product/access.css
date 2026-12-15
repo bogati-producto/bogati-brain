@@ -81,3 +81,26 @@
 .login-access-option{display:block;margin:12px auto 0;color:#854622;font-size:13px;cursor:pointer}
 @media(max-width:560px){.access-page{padding-top:18px}.access-heading{align-items:flex-start}.access-primary{white-space:nowrap}.access-fields{grid-template-columns:1fr}}
 @container(max-width:560px){.access-account-grid,.access-module-grid{grid-template-columns:1fr;gap:12px}}
+
+.identity-tabs,.identity-tools,.identity-row,.identity-stats{display:flex;align-items:center;gap:12px}
+.identity-tabs,.identity-tools,.identity-stats{flex-wrap:wrap;margin:16px 0}
+.identity-tabs{border-bottom:1px solid #ece7e2}
+.identity-tabs button,.identity-tools button,.identity-menu button{background:white;color:#574e48;border:0;padding:10px;cursor:pointer;font:inherit;font-size:14px}
+.identity-tabs button[aria-pressed=true]{color:#ae4207;box-shadow:0 2px #ef752f;font-weight:650}
+.identity-stats span{flex:1;min-width:120px;padding:14px;background:#faf8f6;border-radius:12px;font-size:13px;color:#70675f}
+.identity-stats b{display:block;font-size:21px;color:#312a24}
+.identity-tools input,.identity-tools select{border:1px solid #e6dfd7;border-radius:9px;padding:10px;background:white;color:#362f29}
+.identity-tools input{flex:1;min-width:190px}
+.identity-tools button:disabled{opacity:.45;cursor:default}
+.identity-tools{font-size:13px;justify-content:flex-end}
+.identity-table thead th{position:sticky;top:0;background:#faf8f6}
+.identity-row small,.identity-menu small{display:block;font-weight:400;color:#71665f;margin-top:3px}
+.identity-avatar{display:grid;place-items:center;width:34px;height:34px;border-radius:50%;color:white;font:600 16px system-ui}
+.identity-menu{position:fixed;right:14px;top:12px;z-index:75}
+.identity-menu summary{cursor:pointer;list-style:none}
+.identity-menu>div{margin-top:8px;position:absolute;right:0;width:min(280px,90vw);padding:18px;border:1px solid #eee7df;border-radius:15px;box-shadow:0 10px 35px #48240820;background:white;color:#342c24;overflow-wrap:anywhere}
+.identity-menu button{display:block;width:100%;text-align:left;margin-top:8px;border-radius:8px}
+.identity-menu button:hover,.identity-table tr:hover{background:#fff6ee}
+.app-layout .crm-notifications{right:58px}
+.app-layout .app-panel{margin-top:54px;height:calc(100% - 54px)}
+@media(max-width:700px){.app-layout .app-panel{margin-top:0;height:auto}.app-layout .main-navigation{padding-right:106px}}

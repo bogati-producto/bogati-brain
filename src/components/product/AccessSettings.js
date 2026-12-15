@@ -1,7 +1,7 @@
 "use client";
 
 import {useEffect,useId,useRef,useState} from 'react';
-import {ArrowLeft,Check,Eye,EyeOff,History,KeyRound,MapPin,Pencil,Search,ShieldCheck,UserPlus,UserRound} from 'lucide-react';
+import {Store,ArrowLeft,Check,Eye,EyeOff,History,KeyRound,MapPin,Pencil,Search,ShieldCheck,UserPlus,UserRound} from 'lucide-react';
 import {searchable} from '../../lib/convenio-display.mjs';
 import {announcementRoles} from '../../lib/announcement-access.mjs';
 import './access.css';
@@ -85,16 +85,16 @@ function PdvPicker({pdvs,pdvId,onChange}){
  </section>;
 }
 
-function ConvenioField({role,permission,onPermissionChange}){
- const canAssignPdv=role==='viewer';
+function ConvenioField({permission,onPermissionChange}){
+
  return <div className="access-convenio-setting">
   {permission==='coordinator'?<div className="access-module-label">Convenios y promociones<span className="access-role admin">{convenioLabels.coordinator}</span></div>:
    <label>Convenios y promociones<select name="convenios" value={permission} onChange={event=>onPermissionChange(event.target.value)} aria-describedby="convenio-permission-help">
     <option value="none">{convenioLabels.none}</option>
     <option value="author">{convenioLabels.author}</option>
-    <option value="pdv" disabled={!canAssignPdv}>{convenioLabels.pdv}</option>
+
    </select></label>}
-  <p id="convenio-permission-help" className="access-help">{convenioDescriptions[permission]}{permission!=='coordinator'&&!canAssignPdv&&' Para asignar Consulta PDV, elige el rol Solo consulta.'}</p>
+  <p id="convenio-permission-help" className="access-help">{convenioDescriptions[permission]}</p>
  </div>;
 }
 
@@ -120,7 +120,7 @@ function RecipeDownloadHistory(){
   {error?<p className="access-error" role="alert">{error}</p>:page?.offset!==offset?<p role="status">Cargando registro…</p>:page.total===0?<p>Aún no hay exportaciones.</p>:<>
    <div className="access-table"><table><thead><tr><th>Fecha y hora</th><th>Cuenta</th><th>Descarga</th><th>Recetas</th></tr></thead>
     <tbody>{page.events.map(event=><tr key={event.id}>
-     <td>{new Date(event.at).toLocaleString('es-EC',{timeZone:'America/Guayaquil'})}</td><td>{event.email}</td>
+     <td>{new Date(event.at).toLocaleString('es-EC',{timeZone:'America/Guayaquil'})}</td><td>{event.name||event.email}</td>
      <td>{event.scope==='all'?'Catálogo completo':event.scope==='pickup'?<details><summary>LDM Pickup</summary>{event.recipeNames?.join(', ')}</details>:event.recipeName}</td><td>{event.count}</td>
     </tr>)}</tbody>
    </table></div>
@@ -139,6 +139,7 @@ export default function AccessSettings({onLogout,onUsersChange}){
  const [pdvId,setPdvId]=useState('');
  const [busy,setBusy]=useState(false),[error,setError]=useState(''),[notice,setNotice]=useState('');
  const [retry,setRetry]=useState(0);
+ const [directoryKey,setDirectoryKey]=useState('team');
  const [managesExports,setManagesExports]=useState(false),[historyOpen,setHistoryOpen]=useState(false);
  const page=useRef(null),heading=useRef(null),formError=useRef(null);
  useEffect(()=>{
@@ -155,8 +156,8 @@ export default function AccessSettings({onLogout,onUsersChange}){
  function open(next){
   setPanel(next);
   setRole(next?.user?.role||'viewer');
-  setConvenioPermission(next?.user?.convenios||'none');
-  setPdvId(next?.user?.pdvId||'');
+  setConvenioPermission(next?.store?'pdv':next?.user?.convenios||(next?.action==='createUser'&&directoryKey==='stores'?'pdv':'none'));
+  setPdvId(next?.store||next?.user?.pdvId||'');
   setError('');
   setNotice('');
  }
@@ -166,7 +167,7 @@ export default function AccessSettings({onLogout,onUsersChange}){
   setError('');setNotice('');
   let body;
   try{body=formValues(event);}catch(error){setError(error.message);return;}
-  const action=panel?.action||'changeSharedPassword';
+  const action=panel.action;
   if(action==='createUser'||action==='updateUser')body.canChangePassword=body.canChangePassword==='on';
   if(body.crmRole!==undefined)body.crmCampaigns=body.crmCampaigns==='on';
   if(managesExports&&(action==='createUser'||action==='updateUser'))body.canExportRecipes=body.canExportRecipes==='on';
@@ -177,6 +178,7 @@ export default function AccessSettings({onLogout,onUsersChange}){
    const result=await accessRequest({...body,action,...(panel?.user?{id:panel.user.id}:{})});
    if(result.reauthenticate){await onLogout();return;}
    setUsers(result.users);
+   setDirectoryKey(convenioPermission==='pdv'?'stores':'team');
    onUsersChange?.(result.users);
    setPanel(null);
    setNotice({createUser:'Usuario creado.',updateUser:'Acceso actualizado.',resetUserPassword:'Contraseña restablecida. Las sesiones anteriores de este usuario se cerraron.'}[action]);
@@ -197,6 +199,8 @@ export default function AccessSettings({onLogout,onUsersChange}){
       <section className="access-form-section" aria-labelledby="access-account-heading">
        <h2 id="access-account-heading">{isReset?<KeyRound size={18}/>:<UserRound size={18}/>} {isReset?'Nueva contraseña':'Datos de la cuenta'}</h2>
        <div className="access-fields access-account-grid">
+        {!isReset&&pdvs&&convenioPermission!=='coordinator'&&<label>Tipo de cuenta<select value={convenioPermission==='pdv'?'pdv':'team'} onChange={e=>{setConvenioPermission(e.target.value==='pdv'?'pdv':'none');setRole('viewer');}}><option value="team">Equipo interno</option><option value="pdv">Punto de venta</option></select></label>}
+        {!isReset&&convenioPermission!=='pdv'&&<label>Nombre y apellido<input name="name" autoComplete="off" defaultValue={user?.convenios==='pdv'?'':user?.name||''} required maxLength={90}/></label>}
         {isCreate&&<label>Correo electrónico<input name="email" type="email" autoComplete="off" placeholder="correo@ejemplo.com" maxLength={254} required/></label>}
         {!isReset&&<label>Teléfono<input name="phone" type="tel" autoComplete="off" maxLength={30} defaultValue={user?.phone||''} required={isCreate||Boolean(user?.phone)}/></label>}
         {(isCreate||isReset)&&<PasswordFields label={isCreate?'Contraseña inicial':'Contraseña nueva'} showToggle/>}
@@ -213,7 +217,7 @@ export default function AccessSettings({onLogout,onUsersChange}){
          <label>CRM Horeca<select name="crmRole" defaultValue={user?.crmRole||'none'}><option value="none">Sin acceso</option><option value="seller">Vendedor · cartera propia y compartida</option><option value="manager">Supervisión · toda la cartera</option></select></label>
          <label className="access-checkbox"><input type="checkbox" name="crmCampaigns" defaultChecked={user?.crmCampaigns===true}/>Ver campañas y sus resultados</label>
         </>}
-        {pdvs&&<ConvenioField role={role} permission={convenioPermission} onPermissionChange={setConvenioPermission}/>}
+        {pdvs&&convenioPermission==='pdv'&&<input type="hidden" name="convenios" value="pdv"/>}{pdvs&&convenioPermission!=='pdv'&&<ConvenioField role={role} permission={convenioPermission} onPermissionChange={setConvenioPermission}/>}
         {managesExports&&<label>Anuncios<select key={convenioPermission==='pdv'?'pdv':'internal'} name="announcementRole"
          defaultValue={convenioPermission==='pdv'?'none':user?.announcementRole||'none'}
          disabled={convenioPermission==='pdv'||user?.email==='producto@bogati.ec'}>
@@ -244,31 +248,61 @@ export default function AccessSettings({onLogout,onUsersChange}){
   {error&&<p className="access-error" role="alert">{error}</p>}
   {users==null?(error?<button type="button" className="access-secondary" onClick={()=>setRetry(value=>value+1)}>Reintentar</button>:<p role="status" className="access-help">Cargando usuarios…</p>)
    :users.length===0?<p className="access-empty">Todavía no hay usuarios con correo registrado.</p>
-   :<div className="access-table"><table><thead><tr><th>Correo</th><th>Teléfono</th><th>Producto</th><th>Horeca</th>{pdvs&&<th>Convenios</th>}<th>Cambio de contraseña</th><th><span className="access-sr">Acciones</span></th></tr></thead>
-    <tbody>{[...users].sort((a,b)=>a.email.localeCompare(b.email)).map(user=><tr key={user.id}>
-     <th scope="row">{user.email}</th><td>{user.phone}</td><td><span className={'access-role '+user.role}>{roleLabels[user.role]}</span>{managesExports&&user.canExportRecipes&&<small className="access-pdv-name">Exporta recetas</small>}</td><td>{horecaLabels[user.horeca||'none']}</td>
-     {pdvs&&<td><span className="access-role">{convenioLabels[user.convenios||'none']}</span>{user.pdvId&&<small className="access-pdv-name">{pdvs.find(pdv=>pdv.id===user.pdvId)?.name||'PDV por reasignar'}</small>}</td>}
-     <td>{user.canChangePassword?'Permitido':'Solo Edición'}</td>
-     <td><div className="access-row-actions"><button type="button" className="access-icon" aria-label={`Editar acceso de ${user.email}`} title="Editar acceso" onClick={()=>open({action:'updateUser',user})} disabled={busy}><Pencil size={17}/></button>
-      <button type="button" className="access-icon" aria-label={`Restablecer contraseña de ${user.email}`} title="Restablecer contraseña" onClick={()=>open({action:'resetUserPassword',user})} disabled={busy}><KeyRound size={17}/></button></div></td>
-    </tr>)}</tbody></table></div>}
-  {managesExports&&<details className="access-shared" onToggle={event=>setHistoryOpen(event.currentTarget.open)}>
-   <summary><History size={16}/> Registro de descargas de recetas</summary>
-   {historyOpen&&<RecipeDownloadHistory/>}
-  </details>}
-  <details className="access-shared">
-   <summary>Claves compartidas</summary>
-   <p className="access-help">Al cambiar una clave compartida se cierran todas las sesiones.</p>
-   <form onSubmit={submit}><fieldset disabled={busy}>
-    <div className="access-fields">
-     <label>Clave compartida actual de Edición<input name="currentPassword" type="password" autoComplete="current-password" required maxLength={200}/></label>
-     <RoleField/>
-     <PasswordFields minimum={3}/>
-    </div>
-    <button className="access-secondary" type="submit">Actualizar clave compartida</button>
-   </fieldset></form>
-  </details>
+   :<Directory tab={directoryKey} setTab={setDirectoryKey} users={users} pdvs={pdvs} managesExports={managesExports} open={open} busy={busy} historyOpen={historyOpen} setHistoryOpen={setHistoryOpen}/>}
  </section>;
+}
+
+function Avatar({user}){
+ const label=user.name||user.email;
+ const hue=Array.from(user.email||label).reduce((n,c)=>(n*31+c.codePointAt(0))%360,0);
+ return <span aria-hidden="true" className="identity-avatar" style={{backgroundColor:'hsl('+hue+' 56% 34%)'}}>{user.convenios==='pdv'?<Store size={17}/>:label[0].toUpperCase()}</span>
+}
+export function Profile({session,logout,password}){
+ const menu=useRef(null);
+ useEffect(()=>{
+  function close(e){if(e.key==='Escape'||(e.type==='pointerdown'&&!menu.current?.contains(e.target)))menu.current.open=false;}
+  document.addEventListener('pointerdown',close);
+  document.addEventListener('keydown',close);
+  return ()=>{document.removeEventListener('pointerdown',close);document.removeEventListener('keydown',close)};
+ },[]);
+ return <details ref={menu} className="identity-menu"><summary aria-label="Mi perfil" title={session.name||session.email}><Avatar user={session}/></summary><div><strong>{session.name||'Nombre pendiente'}</strong><small>{session.email}</small>{session.canChangePassword&&<button onClick={()=>{menu.current.open=false;password()}}>Cambiar contraseña</button>}<button onClick={logout}>Cerrar sesión</button></div></details>
+}
+
+function Directory({tab,setTab,users,pdvs,managesExports,open,busy,historyOpen,setHistoryOpen}){
+ const [q,search]=useState(''),[filter,setFilter]=useState(''),[page,setPage]=useState(0);
+ const stores=tab==='stores',audit=tab==='audit';
+ const locations=new Map(pdvs?.map(p=>[p.id,p]));
+ const accounts=users.filter(u=>u.convenios==='pdv');
+ const assigned=new Set(accounts.map(u=>u.pdvId));
+ const missing=(pdvs||[]).filter(p=>!assigned.has(p.id));
+ const date=new Intl.DateTimeFormat('es-EC',{dateStyle:'medium',timeStyle:'short',timeZone:'America/Guayaquil'});
+ const day=new Intl.DateTimeFormat('es-EC',{timeZone:'America/Guayaquil'});
+ const [now]=useState(()=>Date.now());
+ const group=stores?[...accounts,...missing.map(p=>({pdvId:p.id,name:p.name}))]:users.filter(u=>u.convenios!=='pdv');
+ const rows=group.map(u=>({...u,place:locations.get(u.pdvId),label:locations.get(u.pdvId)?.name||u.name||u.email})).filter(u=>
+ searchable([u.label,u.email,u.phone,u.place?.city,u.place?.province].join(' ')).includes(searchable(q))&&(!filter||(stores?(filter==='missing'?!u.id:!!u.id):u.role===filter))).sort((a,b)=>a.label.localeCompare(b.label,'es'));
+ const index=Math.min(page,Math.max(0,Math.ceil(rows.length/25)-1));
+ const stats=stores?[[locations.size,'PDV'],[locations.size-missing.length,'Con cuenta'],[missing.length,'Sin cuenta']]:[[group.length,'Cuentas'],[group.filter(u=>u.lastLoginAt&&day.format(Date.parse(u.lastLoginAt))===day.format(now)).length,'Ingresaron hoy'],[group.filter(u=>now-Date.parse(u.lastLoginAt)>2592000000).length,'Más de 30 días'],[group.filter(u=>!u.lastLoginAt).length,'Sin registro']];
+ return <>
+ <div className="identity-tabs">{[['team','Equipo interno'],...(pdvs?[['stores','Puntos de venta']]:[]),...(managesExports?[['audit','Auditoría']]:[])].map(([key,label])=><button key={key} aria-pressed={tab===key} onClick={()=>{setTab(key);setHistoryOpen(key==='audit');search('');setPage(0);setFilter('');}}>{label}</button>)}</div>
+ {audit?<><h2><History size={17}/> Descargas de recetas</h2>{historyOpen&&<RecipeDownloadHistory/>}</>:<>
+ <div className="identity-stats">{stats.map(([value,label])=><span key={label}><b>{value}</b> {label}</span>)}</div>
+ <div className="identity-tools"><input type="search" value={q} aria-label="Buscar cuentas" placeholder={stores?'Buscar PDV, ciudad, provincia o correo':'Buscar nombre, correo o teléfono'} onChange={e=>{search(e.target.value);setPage(0);}}/><select aria-label="Filtrar cuentas" value={filter} onChange={e=>{setFilter(e.target.value);setPage(0);}}><option value="">Todos</option>{stores?<><option value="missing">Sin cuenta</option><option value="assigned">Con cuenta</option></>:<><option value="admin">Producto · Edición</option><option value="viewer">Producto · Consulta</option></>}</select></div>
+ <div className="access-table identity-table"><table><thead><tr><th>{stores?'Punto de venta':'Usuario'}</th><th>Último ingreso</th><th>{stores?'Ciudad':'Producto'}</th>{!stores&&<th>Horeca</th>}{pdvs&&<th>Convenios</th>}<th>Anuncios</th><th>Acciones</th></tr></thead>
+ <tbody>{rows.slice(index*25,index*25+25).map(user=><tr key={user.id||user.pdvId}>
+ <th scope="row"><div className="identity-row"><Avatar user={{...user,name:user.label,convenios:stores?'pdv':user.convenios}}/><div>{user.label}<small>{!user.id?'Sin cuenta':user.name||stores?user.email:'Nombre pendiente'}</small></div></div></th>
+ <td>{user.lastLoginAt?<time dateTime={user.lastLoginAt}>{date.format(Date.parse(user.lastLoginAt))}</time>:user.createdAt?'Nunca ingresó':user.id?'Sin registro':'—'}</td>
+ <td>{stores?user.place?.city:<span className={'access-role '+user.role}>{roleLabels[user.role]}</span>}</td>
+ {!stores&&<td>{horecaLabels[user.horeca||'none']}</td>}
+ {pdvs&&<td>{user.id?convenioLabels[user.convenios||'none']:'—'}</td>}
+ <td>{user.id?({none:'Recibe',manager:'Administra',publisher:'Publica'})[user.announcementRole]:'—'}</td>
+ {!user.id?<td><button className="access-icon" aria-label={'Crear cuenta para '+user.label} onClick={()=>open({action:'createUser',store:user.pdvId})}><UserPlus size={17}/></button></td>:<>
+     <td><div className="access-row-actions"><button type="button" className="access-icon" aria-label={`Editar acceso de ${user.email}`} title="Editar acceso" onClick={()=>open({action:'updateUser',user})} disabled={busy}><Pencil size={17}/></button>
+      <button type="button" className="access-icon" aria-label={`Restablecer contraseña de ${user.email}`} title="Restablecer contraseña" onClick={()=>open({action:'resetUserPassword',user})} disabled={busy}><KeyRound size={17}/></button></div></td> </>}
+ </tr>)}</tbody></table></div>
+ <div className="identity-tools"><span>{rows.length} resultados</span><button disabled={!index} onClick={()=>setPage(index-1)}>Anterior</button><span>{index+1} / {Math.max(1,Math.ceil(rows.length/25))}</span><button disabled={(index+1)*25>=rows.length} onClick={()=>setPage(index+1)}>Siguiente</button></div>
+ </>}
+ </>;
 }
 
 export function AccountPassword({onLogout}){

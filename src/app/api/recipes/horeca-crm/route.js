@@ -16,7 +16,7 @@ async function authorize(request) {
   const access=await currentAccess();
   const session=recipeSession(request,access);
   if (!session?.userId || !['seller','manager'].includes(session.crmRole)) throw new RecipeError('Tu cuenta no tiene acceso al CRM de Horeca.',403);
-  return {actor:{id:session.userId,email:session.email,role:session.crmRole,campaigns:session.crmCampaigns},
+  return {actor:{id:session.userId,name:session.name,email:session.email,role:session.crmRole,campaigns:session.crmCampaigns},
     users:access.users.filter(user=>crmRole(user)!=='none')};
 }
 

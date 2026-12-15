@@ -182,7 +182,7 @@ export default function Announcements({open,account,onCount,destinationError}){
      return <article className="announcement-record" key={item.id}>
       <Banner item={item} preview/>
       <div className="announcement-record-meta">
-       <p>{announcementAudiences[item.audience]} · {item.archivedAt?'Archivado':item.active?'Activo':Date.parse(item.startsAt)>clock?'Programado':'Finalizado'} · {confirmed} de {item.recipients.length} confirmaron</p>
+       <p>{item.createdByName&&item.createdByName+" · "}{announcementAudiences[item.audience]} · {item.archivedAt?'Archivado':item.active?'Activo':Date.parse(item.startsAt)>clock?'Programado':'Finalizado'} · {confirmed} de {item.recipients.length} confirmaron</p>
        {!item.archivedAt&&!item.active&&Date.parse(item.startsAt)>clock&&<p>Se mostrará desde {dateFormat.format(new Date(item.startsAt))}.</p>}
        {!item.archivedAt&&<div className="announcement-actions"><button onClick={()=>startEditor(item)}>Editar</button>
         <button disabled={busy} onClick={()=>{if(window.confirm('¿Archivar este anuncio? La barra dejará de mostrarse.'))void mutate({type:'archive',id:item.id});}}>Archivar</button></div>}

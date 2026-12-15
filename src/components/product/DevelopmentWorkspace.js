@@ -303,7 +303,7 @@ export default function DevelopmentWorkspace() {
       deletedBlock.current = null;
       const data = id ? await request(`${endpoint}?id=${encodeURIComponent(id)}`) : {canvas:blankCanvas(), revision:0, owned:true, folder:view==='mine'?folder:null, sharedWith:[]};
       saveState.current = {canvas:data.canvas, saved:data.canvas, revision:data.revision, folder:data.folder, promise:null};
-      setDetails({owned:data.owned,sharedWith:data.sharedWith,ownerEmail:data.ownerEmail,folder:data.folder});
+      setDetails({owned:data.owned,sharedWith:data.sharedWith,ownerEmail:data.ownerName||data.ownerEmail,folder:data.folder});
       if (!id) setView('mine');
       setFocusBlock(id ? null : data.canvas.blocks[0].id);
       setCanvas(data.canvas);
@@ -494,7 +494,7 @@ export default function DevelopmentWorkspace() {
       {dialog&&<form onSubmit={organize}>
         <h2>{{folder:'Nueva carpeta',share:'Compartir documento',move:'Mover a carpeta',delete:'¿Eliminar este documento?',export:'Exportar documento'}[dialog]}</h2>
         {dialog==='folder'&&<label>Nombre de la carpeta<input autoFocus name="name" maxLength={80} required/></label>}
-        {dialog==='share'&&<><p>Las cuentas seleccionadas tendrán acceso de solo lectura.</p>{recipients.length?<div className="dev-person-list">{recipients.map(person=><label key={person.id}><input type="checkbox" name="recipient" value={person.id} defaultChecked={details.sharedWith.includes(person.id)}/>{person.email}</label>)}</div>:<p>No hay otras cuentas habilitadas para Desarrollo de Producto.</p>}</>}
+        {dialog==='share'&&<><p>Las cuentas seleccionadas tendrán acceso de solo lectura.</p>{recipients.length?<div className="dev-person-list">{recipients.map(person=><label key={person.id}><input type="checkbox" name="recipient" value={person.id} defaultChecked={details.sharedWith.includes(person.id)}/>{person.name||person.email}</label>)}</div>:<p>No hay otras cuentas habilitadas para Desarrollo de Producto.</p>}</>}
         {dialog==='move'&&<label>Carpeta<select name="folder" defaultValue={details.folder||''}><option value="">Sin carpeta</option>{folders.map(item=><option key={item.id} value={item.id}>{item.name}</option>)}</select></label>}
         {dialog==='delete'&&<p>Se eliminará «{titleOf({title:listTitle(canvas)})}» y se retirará el acceso de las cuentas con las que lo compartiste.</p>}
         {dialog==='export'&&<div className="dev-export-options"><button type="button" onClick={()=>exportDocument('word')}>Word (.docx)</button><button type="button" onClick={()=>exportDocument('pdf')}>Guardar como PDF</button></div>}

@@ -36,7 +36,7 @@ export async function POST(req){
   if(!recipes.length)throw new RecipeError('No se encontraron recetas para exportar.',404);
   if(scope==='pickup'&&recipes.length!==selected.size)throw new RecipeError('Algunos productos seleccionados ya no están disponibles. Actualiza la lista.',409);
   const workbook=scope==='pickup'?await pickupWorkbook(state,recipes):await recipeWorkbook(state,recipes);
-  const event={id:crypto.randomUUID(),at:new Date().toISOString(),email:session.email,scope,count:recipes.length,
+  const event={id:crypto.randomUUID(),at:new Date().toISOString(),email:session.email,...(session.name?{name:session.name}:{}),scope,count:recipes.length,
    ...(scope==='recipe'?{recipeId:id,recipeName:recipes[0].name}:scope==='pickup'?{recipeNames:recipes.map(r=>r.name)}:{})};
   for(let attempt=0;;attempt++){
    try{

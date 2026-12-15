@@ -19,7 +19,7 @@ export const quoteOperations={
    return {write:true,value:state.config};
   });
  },
- quotes(transact,details){
+ quotes(transact,details,responsible){
   return transact(state=>{
    const issueId=details.issueId;
    if(issueId){
@@ -31,6 +31,7 @@ export const quoteOperations={
    const createdAt=new Date();
    const quote={
     ...quoteSnapshot(state.config,details),
+    ...(responsible?{responsible}:{}),
     id:randomUUID(),
     number:`BGT-${createdAt.getUTCFullYear()}-${String(state.quotes.length+1).padStart(5,'0')}`,
     createdAt:createdAt.toISOString(),

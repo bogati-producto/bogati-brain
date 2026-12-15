@@ -31,13 +31,13 @@ export default async function handler(req,res){
   res.setHeader('Set-Cookie',`bogati_session=${day}.${signature(key,day)}; HttpOnly; SameSite=Strict; Path=/; Max-Age=86400; Secure`);
   return send(200,{ok:true});
  }
- const mode=bridgePermission(bridgeSecret(),req.headers['x-horeca-bridge'],req.method,route)
-  ||(standaloneAuthorized(req,key)?'edit':null);
+ const bridgeMode=bridgePermission(bridgeSecret(),req.headers['x-horeca-bridge'],req.method,route)
+ const mode=bridgeMode||(standaloneAuthorized(req,key)?'edit':null);
  if(!mode)return send(401,{error:'Ingresa desde Bogati Brain con una cuenta habilitada para Horeca.'});
  if(route==='/api/state'&&req.method==='GET')return send(200,await quoteOperations.state(transact,mode,storageMode()));
  if(route==='/api/config'&&req.method==='PUT'&&mode!=='edit')return send(403,{error:'Tu cuenta no puede editar el cotizador.'});
  if(route==='/api/config'&&req.method==='PUT')return send(200,await quoteOperations.config(transact,await body(req)));
- if(route==='/api/quotes'&&req.method==='POST')return send(201,await quoteOperations.quotes(transact,await body(req)));
+ if(route==='/api/quotes'&&req.method==='POST')return send(201,await quoteOperations.quotes(transact,await body(req),bridgeMode?decodeURIComponent(req.headers['x-horeca-owner']||''):null));
  return send(404,{error:'Ruta no encontrada.'});
  }catch(e){
   const status=e.status||400;

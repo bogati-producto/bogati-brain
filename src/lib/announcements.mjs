@@ -49,7 +49,7 @@ export function announcementView(state,session,users,directory,now,manage=false)
   const grouped=new Map();
   for(const user of users.filter(user=>matches(item,user))){
    const key=item.audience==='pdv'?user.pdvId:user.id;
-   const entry=grouped.get(key)||{id:key,label:item.audience==='pdv'?(directory.find(row=>row.id===key)?.name||key):user.email};
+   const entry=grouped.get(key)||{id:key,label:item.audience==='pdv'?(directory.find(row=>row.id===key)?.name||key):user.pdvName||user.name||user.email};
    const confirmation=receipt(state,item,user.id);
    if(confirmation&&(!entry.at||confirmation.at<entry.at))Object.assign(entry,confirmation);
    grouped.set(key,entry);
@@ -110,6 +110,6 @@ export function applyAnnouncement(state,action,session,directory,now){
   }
   Object.assign(prior,content,{version:crypto.randomUUID()});
  }else{
-  state.items.push({id:crypto.randomUUID(),version:crypto.randomUUID(),bannerVersion:crypto.randomUUID(),createdAt:now,createdById:session.userId,...content});
+  state.items.push({id:crypto.randomUUID(),version:crypto.randomUUID(),bannerVersion:crypto.randomUUID(),createdAt:now,createdById:session.userId,createdByName:session.name,...content});
  }
 }

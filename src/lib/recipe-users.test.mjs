@@ -40,17 +40,23 @@ test('individual accounts enforce roles, password permissions and independent se
  const previous=process.env.RECIPE_ACCESS_FILE;
  process.env.RECIPE_ACCESS_FILE=path.join(folder,'access.json');
  try{
-  writeFileSync(process.env.RECIPE_ACCESS_FILE,JSON.stringify({secret:'test-key',admin:passwordRecord('editor-compartido'),viewer:passwordRecord('consulta-compartida')}));
-  const admin=cookieFrom(await login({password:'editor-compartido',actor:'Editor de prueba'}));
+  writeFileSync(process.env.RECIPE_ACCESS_FILE,JSON.stringify({secret:'test-key',users:[{id:'admin',role:'admin',email:'admin@example.invalid',credentialVersion:'a',password:passwordRecord('editor-compartido')}],admin:passwordRecord('editor-compartido'),viewer:passwordRecord('consulta-compartida')}));
+  const admin=cookieFrom(await login({password:'editor-compartido',email:'admin@example.invalid'}));
   assert.ok(admin);
-  const create=await access(admin,{action:'createUser',email:' PDV@EXAMPLE.INVALID ',phone:'+593 99 123 4567',role:'viewer',password:'inicial-123',canChangePassword:false});
+  assert.equal((await login({password:'editor-compartido',actor:'Test'})).status,401);
+  assert.equal((await access(admin,{action:'createUser',email:'unnamed@example.invalid',phone:'0991234567',role:'viewer',password:'inicial-123',canChangePassword:false})).status,400);
+  const listed=await (await listUsers(request('/api/recipes/access',{cookie:admin}))).json();
+  assert.ok(Date.parse(listed.users[0].lastLoginAt));
+  const create=await access(admin,{action:'createUser',name:'Persona de prueba',email:' PDV@EXAMPLE.INVALID ',phone:'+593 99 123 4567',role:'viewer',password:'inicial-123',canChangePassword:false});
   assert.equal(create.status,200);
-  const [user]=(await create.json()).users;
-  assert.deepEqual(Object.keys(user).sort(),['announcementRole','canChangePassword','canExportRecipes','email','horeca','id','phone','role']);
+  const [,user]=(await create.json()).users;
+  assert.deepEqual(Object.keys(user).sort(),['announcementRole','canChangePassword','canExportRecipes','createdAt','email','horeca','id','lastLoginAt','name','phone','role']);
+  assert.equal(user.name,'Persona de prueba');
+  assert.equal(user.lastLoginAt,null);
   assert.equal(user.canExportRecipes,false);
   assert.equal(user.horeca,'none');
   assert.equal(user.email,'pdv@example.invalid');
-  const duplicate=await access(admin,{action:'createUser',email:'pdv@example.invalid',phone:'0991234567',role:'viewer',password:'inicial-123',canChangePassword:false});
+  const duplicate=await access(admin,{action:'createUser',name:'Persona de prueba',email:'pdv@example.invalid',phone:'0991234567',role:'viewer',password:'inicial-123',canChangePassword:false});
   assert.equal(duplicate.status,409);
   const loginViewer=await login({email:user.email,password:'inicial-123'});
   const viewer=cookieFrom(loginViewer);
@@ -76,7 +82,7 @@ test('individual accounts enforce roles, password permissions and independent se
   assert.equal((await (await session(admin)).json()).role,'admin');
   assert.ok(cookieFrom(await login({email:user.email,password:'reinicio-123'})));
 
-  const newEditor=await access(admin,{action:'createUser',email:'edicion@example.invalid',phone:'0991234567',role:'admin',password:'edicion-123',canChangePassword:true});
+  const newEditor=await access(admin,{action:'createUser',name:'Persona de prueba',email:'edicion@example.invalid',phone:'0991234567',role:'admin',password:'edicion-123',canChangePassword:true});
   assert.equal(newEditor.status,200);
   const editor=cookieFrom(await login({email:'edicion@example.invalid',password:'edicion-123'}));
   const unlock=await signIn(request('/api/recipes/session',{cookie:editor,body:{password:'edicion-123',requireEditor:true}}));

@@ -64,14 +64,14 @@ export async function GET(req) {
       const owned = info.owner === user;
       const sharedWith = !owned ? [] : remote ? info.recipients : db.prepare('SELECT recipient FROM document_shares WHERE document=?').all(id).map(row => row.recipient);
       return Response.json({canvas:remote ? record.value : JSON.parse(record.value), revision:record.revision, owned, folder:owned?info.folder:null, sharedWith,
-        ownerEmail:users.find(account => account.id===info.owner)?.email || ''}, {headers});
+        ownerName:users.find(account=>account.id===info.owner)?.name,ownerEmail:users.find(account => account.id===info.owner)?.email || ''}, {headers});
     }
     const state = await readRecipeCatalog();
     const materials = state.materials.filter(material => !material.archived).map(({id, name, unit}) => {
       const {price, issue} = materialCost(state, id);
       return {id, name, unit, price, issue};
     });
-    const recipients = users.filter(account => account.id!==user && canUseDevelopment(account)).map(({id,email}) => ({id,email}));
+    const recipients = users.filter(account => account.id!==user && canUseDevelopment(account)).map(({id,email,name}) => ({id,email,name}));
     if (remote) return Response.json({...await cloudDocumentList(user),materials,recipients},{headers});
     const canvases = db.prepare(`SELECT c.id, a.owner=? AS owned, CASE WHEN a.owner=? THEN a.folder END AS folder, COALESCE(NULLIF(TRIM(json_extract(value, '$.title')), ''),
       (SELECT substr(trim(json_extract(block.value, '$.text')), 1, 80)

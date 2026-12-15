@@ -21,7 +21,7 @@ function Timeline({rows, onRegister, renderEntry}) {
   return <section id="crm-activity" className="crm-contact-panel crm-contact-activity" aria-label="Actividad">
     <header><h3>Historial de actividades</h3><button className="crm-primary" onClick={onRegister}><Plus size={15}/> Registrar actividad</button></header>
     {rows.length?<ol className="crm-contact-timeline">{rows.map(row=><li key={row.id}>
-      <Clock3 size={15} aria-hidden="true"/><div><strong>{row.kind}</strong><p>{row.detail}</p>{renderEntry?.(row)}<small>{row.by} · {crmDate(row.at)}</small></div>
+      <Clock3 size={15} aria-hidden="true"/><div><strong>{row.kind}</strong><p>{row.detail}</p>{renderEntry?.(row)}<small>{row.byName||row.by} · {crmDate(row.at)}</small></div>
     </li>)}</ol>:<p className="crm-contact-empty">Aún no hay actividades registradas.</p>}
   </section>;
 }
@@ -103,7 +103,7 @@ export default function HorecaCrm({focusTask,focusContact,focusCampaign}) {
   const contact=data?.contacts.find(row=>row.id===contactId);
   const deal=data?.deals.find(row=>row.id===dealId);
   const contactName=id=>data.contacts.find(row=>row.id===id)?.name||'Contacto';
-  const userName=id=>data.users.find(row=>row.id===id)?.email||'Cuenta sin acceso';
+  const userName=id=>data.users.find(row=>row.id===id)?.name||data.users.find(row=>row.id===id)?.email||'Cuenta sin acceso';
   const campaignName=id=>data.campaigns.find(row=>row.id===id)?.name||'Sin campaña';
   const openContact=id=>{selectTab('Contactos');setContact(id);};
   const openDeal=row=>{selectTab('Negociaciones');setContact(row.contactId);setDeal(row.id);};
@@ -159,7 +159,7 @@ export default function HorecaCrm({focusTask,focusContact,focusCampaign}) {
         {filteredContacts.map(row=><tr key={row.id}><td><button className="crm-link" onClick={()=>setContact(row.id)}>{row.name}</button><small>{row.duplicate?'Posible duplicado':row.email||row.phone}</small></td><td>{row.company}</td><td>{row.city}</td><td>{userName(row.owner)}{row.shared.length>0&&<small>+{row.shared.length} compartido(s)</small>}</td><td>{data.deals.filter(item=>item.contactId===row.id).length}</td></tr>)}
       </tbody></table>{!filteredContacts.length&&<div className="crm-empty">{data.contacts.length?"No encontramos contactos.":"Agrega el primer contacto de Horeca."} {data.contacts.length>0&&<button className="crm-link" onClick={()=>{setScope("all");setQuery("");}}>Limpiar filtros</button>}</div>}</div>
     </>}
-    {data&&!contact&&activeTab==='Negociaciones'&&<><div className="crm-toolbar"><h2>Negociaciones por etapa</h2><button className="crm-primary" disabled={!data.contacts.length} onClick={()=>edit({type:'deal'})}><Plus size={16}/> Nueva negociación</button></div><div className="crm-toolbar"><label><Search size={16}/><input aria-label="Buscar negociaciones" placeholder="Buscar por cliente o negociación" value={query} onChange={event=>setQuery(event.target.value)}/></label><select aria-label="Responsable" value={ownerFilter} onChange={event=>setOwnerFilter(event.target.value)}><option value="">Todos los responsables</option>{data.users.filter(user=>data.contacts.some(row=>row.owner===user.id)).map(user=><option key={user.id} value={user.id}>{user.email}</option>)}</select></div>
+    {data&&!contact&&activeTab==='Negociaciones'&&<><div className="crm-toolbar"><h2>Negociaciones por etapa</h2><button className="crm-primary" disabled={!data.contacts.length} onClick={()=>edit({type:'deal'})}><Plus size={16}/> Nueva negociación</button></div><div className="crm-toolbar"><label><Search size={16}/><input aria-label="Buscar negociaciones" placeholder="Buscar por cliente o negociación" value={query} onChange={event=>setQuery(event.target.value)}/></label><select aria-label="Responsable" value={ownerFilter} onChange={event=>setOwnerFilter(event.target.value)}><option value="">Todos los responsables</option>{data.users.filter(user=>data.contacts.some(row=>row.owner===user.id)).map(user=><option key={user.id} value={user.id}>{user.name||user.email}</option>)}</select></div>
     {!filteredDeals.length&&<p className="crm-empty">{data.deals.length?'No encontramos negociaciones con estos filtros.':'Aún no hay negociaciones.'}</p>}
     <div className="crm-board">{crmStages.map(stage=>{
       const cards=filteredDeals.filter(row=>row.stage===stage);

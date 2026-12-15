@@ -118,6 +118,14 @@ export function applyHubAction(state,a,actor,now){
    if(a.mode==='manual')ok(number(a.price),'Precio base inválido');
    if(a.mode==='offer'||a.offerId)ok(m.offers?.some(o=>o.id===a.offerId&&o.country===a.country),'Selecciona una oferta del país');
    m.rules||={};m.rules[contextKey(a)]={mode:a.mode,price:a.mode==='manual'?a.price:null,offerId:a.offerId||null,currency:currencies[a.country],updatedAt:now};
+   if(a.tub){
+    const {netGrams,transportPercent,deliveredCost}=a.tub;
+    ok(m.id==='mat-helado-g'&&m.unit==='g'&&contextKey(a)==='EC:'&&a.mode==='manual','El tacho corresponde al helado nacional en gramos.');
+    ok(number(netGrams,1)&&number(transportPercent)&&number(deliveredCost,0.000001),'Revisa el peso, el costo y el transporte.');
+    const price=deliveredCost/netGrams;
+    Object.assign(m.rules['EC:'],{price,tub:{netGrams,transportPercent,deliveredCost}});
+    Object.assign(m,{price,purchasePrice:deliveredCost,purchaseQuantity:netGrams,presentation:'Tacho',priceWithTax:null,updatedAt:now});
+   }
   }else if(a.type==='archiveMaterial'){m.archived=Boolean(a.archived);
   }else if(a.type==='deleteMaterial'){
    const used=usesOf(state,m.id);ok(!used.recipes.length&&!used.packs.length&&!used.materials.length,'El insumo está relacionado: archívalo, no lo borres');

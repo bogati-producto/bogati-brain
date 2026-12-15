@@ -34,6 +34,7 @@ async function handle(request,{params}){
   if(apiMethods.get(resource)!==method)throw new RecipeError('Ruta de Horeca no encontrada.',404);
   if(method!=='GET'&&!sameOrigin(request))throw new RecipeError('Origen no autorizado.',403);
   if(resource==='api/config'&&mode!=='edit')throw new RecipeError('Tu cuenta no puede editar el cotizador.',403);
+  const responsible=session.name||session.email;
   if(cloudEnabled()){
    const credentials=cloudCredentials();
    if(!credentials.url||!credentials.key)throw new RecipeError('Falta configurar el almacenamiento de Horeca.',503,'horeca_storage_missing');
@@ -42,7 +43,7 @@ async function handle(request,{params}){
    try{
     const data=method==='GET'
      ?await quoteOperations.state(transact,mode,'shared')
-     :await quoteOperations[resource.slice(4)](transact,body);
+     :await quoteOperations[resource.slice(4)](transact,body,responsible);
     return Response.json(data,{status:method==='POST'?201:200,headers});
    }catch(error){
     throw new RecipeError(error.message,error.status||400,error.diagnosticCode);
@@ -57,7 +58,7 @@ async function handle(request,{params}){
   let result;
   try{
    result=await fetch(upstream,{method,body,headers:{
-    'Content-Type':'application/json','x-horeca-bridge':createBridgeHeader(key,method,upstream.pathname,mode),
+    'Content-Type':'application/json','x-horeca-owner':encodeURIComponent(responsible),'x-horeca-bridge':createBridgeHeader(key,method,upstream.pathname,mode),
    },cache:'no-store',redirect:'error',signal:AbortSignal.timeout(15000)});
   }catch{throw new RecipeError('No se pudo conectar con el cotizador.',503,'horeca_unreachable');}
   if(result.status>=500)return recipeFailure(new RecipeError('El cotizador no pudo completar la operación.',result.status,'horeca_upstream_error'),'horeca',result.headers.get('x-request-id'));

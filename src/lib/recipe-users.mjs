@@ -1,8 +1,8 @@
 import {randomUUID} from 'node:crypto';
-import {horecaPermission,matchesPassword,passwordRecord,recipeSession} from './recipe-auth.mjs';
+import {accountName,horecaPermission,matchesPassword,passwordRecord,recipeSession} from './recipe-auth.mjs';
 import {RecipeError} from './recipe-errors.mjs';
 import {managesRecipeExports} from './recipe-export-access.mjs';
-import {convenioAccountFields,convenioIdentity,conveniosEnabled} from './convenio-directory.mjs';
+import {pdvDirectory,convenioAccountFields,convenioIdentity,conveniosEnabled} from './convenio-directory.mjs';
 import {canUseDevelopment} from './development-access.mjs';
 import {crmRole,crmRoles,crmCampaigns} from './horeca-crm-access.mjs';
 import {announcementRole,announcementRoles} from './announcement-access.mjs';
@@ -19,7 +19,7 @@ export function publicUsers(access){
  return (access.users||[]).map(user=>{
   const {id,email,phone,role,canChangePassword,horeca}=user;
   const convenio=convenioIdentity(user);
-  return {id,email,phone,role,canChangePassword,announcementRole:announcementRole(user),...(canUseDevelopment(user)?{development:true}:{}),...(crmRole(user)!=='none'?{crmRole:crmRole(user),crmCampaigns:crmCampaigns(user)}:{}),canExportRecipes:user.canExportRecipes===true,horeca:horecaPermission(horeca),...(conveniosEnabled()&&convenio.convenios!=='none'?convenio:{})};
+  return {id,email,name:accountName(user),lastLoginAt:user.lastLoginAt||null,createdAt:user.createdAt||null,phone,role,canChangePassword,announcementRole:announcementRole(user),...(canUseDevelopment(user)?{development:true}:{}),...(crmRole(user)!=='none'?{crmRole:crmRole(user),crmCampaigns:crmCampaigns(user)}:{}),canExportRecipes:user.canExportRecipes===true,horeca:horecaPermission(horeca),...(conveniosEnabled()&&convenio.convenios!=='none'?convenio:{})};
  });
 }
 
@@ -68,6 +68,18 @@ export function changeRecipeUsers(access,body,request,directory){
  }
  const exportPermission=body.canExportRecipes===undefined?{}:{canExportRecipes:body.canExportRecipes};
  if(body.horeca!==undefined)assert(['none','basic','edit'].includes(body.horeca),'Elige un permiso válido para Horeca.');
+
+ function identity(previous){
+  if((body.convenios??previous?.convenios)==='pdv'){
+   const pdvName=(directory??pdvDirectory()).find(row=>row.id===(body.pdvId??previous?.pdvId))?.name;
+   assert(pdvName,'Selecciona un punto de venta válido.');
+   return {pdvName,name:null};
+  }
+  if(previous&&body.name===undefined&&previous.convenios!=='pdv')return {};
+  const name=typeof body.name==='string'?body.name.trim().replace(/\s+/g,' '):'';
+  assert(name.length<=90&&/\p{L}/u.test(name),'Ingresa el nombre de la persona.');
+  return {name,pdvName:null};
+ }
  if(body.action==='createUser'){
   const email=accountEmail(body.email);
   assert(validEmail(email)&&validPhone(body.phone),'Ingresa un correo y un teléfono válidos.');
@@ -75,7 +87,7 @@ export function changeRecipeUsers(access,body,request,directory){
   assert(validPassword(body.password),'Usa una contraseña de 8 a 200 caracteres.');
   assert(!users.some(user=>user.email===email),'Ya existe un usuario con ese correo.',409);
   const convenio=convenioAccountFields(body,directory);
-  return {...access,users:[...users,{id:randomUUID(),email,phone:body.phone.trim(),role:body.role,canChangePassword:body.canChangePassword,horeca:horecaPermission(body.horeca),...convenio,...exportPermission,...developmentPermission,...crmPermission,...announcementPermission,...credentials(body.password)}]};
+  return {...access,users:[...users,{id:randomUUID(),...identity(),createdAt:new Date().toISOString(),email,phone:body.phone.trim(),role:body.role,canChangePassword:body.canChangePassword,horeca:horecaPermission(body.horeca),...convenio,...exportPermission,...developmentPermission,...crmPermission,...announcementPermission,...credentials(body.password)}]};
  }
  const current=users.find(user=>user.id===body.id);
  assert(current,'Usuario no encontrado.',404);
@@ -84,7 +96,7 @@ export function changeRecipeUsers(access,body,request,directory){
   assert(validPhone(body.phone)||(body.phone===''&&!current.phone),'Ingresa un teléfono válido.');
   assert(roles.has(body.role)&&typeof body.canChangePassword==='boolean','Revisa el rol y el permiso de contraseña.');
   assert(current.id!==session.userId||body.role===session.role,'Pide a otro editor que cambie tu rol.',409);
-  changes={phone:body.phone.trim(),role:body.role,canChangePassword:body.canChangePassword,horeca:body.horeca??horecaPermission(current.horeca),...convenioAccountFields(body,directory)};
+  changes={...identity(current),phone:body.phone.trim(),role:body.role,canChangePassword:body.canChangePassword,horeca:body.horeca??horecaPermission(current.horeca),...convenioAccountFields(body,directory)};
   Object.assign(changes,exportPermission,developmentPermission,crmPermission,announcementPermission);
   if(changes.convenios==='pdv')changes.announcementRole='none';
   if(current.role!==body.role)changes.credentialVersion=randomUUID();

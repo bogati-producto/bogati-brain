@@ -1,5 +1,5 @@
 import {changeAccessRecord,currentAccess} from '../../../../lib/recipe-access-provider.mjs';
-import {changedAccess,loginAllowed,recipeSession,sameOrigin} from '../../../../lib/recipe-auth.mjs';
+import {loginAllowed,recipeSession,sameOrigin} from '../../../../lib/recipe-auth.mjs';
 import {changeRecipeUsers,publicUsers} from '../../../../lib/recipe-users.mjs';
 import {recipeBody,recipeFailure,RecipeError} from '../../../../lib/recipe-errors.mjs';
 import {conveniosEnabled,currentPdvDirectory} from '../../../../lib/convenio-directory.mjs';
@@ -26,11 +26,6 @@ export async function POST(req){
    const session=recipeSession(req,access);
    if(!session)throw new RecipeError('Ingresa nuevamente para continuar.',401);
    if(body.action==='changeOwnPassword'&&!loginAllowed('password:'+session.userId))throw new RecipeError('Espera un minuto antes de reintentar.',429);
-   if(!body.action||body.action==='changeSharedPassword'){
-    if(session.role!=='admin')throw new RecipeError('Solo Edición puede cambiar las claves compartidas.',403);
-    if(!loginAllowed('shared-password:'+session.actor))throw new RecipeError('Espera un minuto antes de reintentar.',429);
-    return changedAccess(body,access);
-   }
    if(cloudEnabled()&&conveniosEnabled()&&session.role==='admin'&&body.convenios==='pdv'&&['createUser','updateUser'].includes(body.action)){
     return currentPdvDirectory().then(directory=>changeRecipeUsers(access,body,req,directory));
    }

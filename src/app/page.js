@@ -2,8 +2,8 @@
 import {useState,useEffect,useCallback} from 'react';
 import {BookOpen,ChevronDown,PanelLeftClose,PanelLeftOpen,Boxes,FlaskConical,ChartNoAxesCombined,UtensilsCrossed,Package,FilePlus,Tags,History,ContactRound} from 'lucide-react';
 import Image from 'next/image';
-import AccessSettings,{AccountPassword} from '@/components/product/AccessSettings';
-import {Calculator,KeyRound,Megaphone,Settings,ShieldCheck,LogOut,TicketPercent} from 'lucide-react';
+import AccessSettings,{AccountPassword,Profile} from '@/components/product/AccessSettings';
+import {Calculator,KeyRound,Megaphone,Settings,ShieldCheck,TicketPercent} from 'lucide-react';
 import ProductSection from '@/components/product/ProductSection';
 import HorecaSection from '@/components/horeca/HorecaSection';
 import '@/components/soft-theme.css';
@@ -40,7 +40,7 @@ export default function Home(){
  function updateAccountPermissions(users){
   setSession(current=>{
    const own=users?.find(user=>user.email===current?.email);
-   return own?{...current,development:own.development,canChangePassword:own.canChangePassword,horeca:own.horeca,crmRole:own.crmRole,crmCampaigns:own.crmCampaigns,...(current.convenios?{convenios:own.convenios||'none',pdvId:own.pdvId}: {})}:current;
+   return own?{...current,name:own.name,development:own.development,canChangePassword:own.canChangePassword,horeca:own.horeca,crmRole:own.crmRole,crmCampaigns:own.crmCampaigns,...(current.convenios?{convenios:own.convenios||'none',pdvId:own.pdvId}: {})}:current;
   });
  }
  const [navCollapsed,setNavCollapsed]=useState(false);
@@ -123,8 +123,9 @@ export default function Home(){
    {session?.canChangePassword&&<button type="button" onClick={()=>setSection('password')} title="Cambiar mi contraseña" aria-label="Cambiar mi contraseña" aria-current={section==='password'?'page':undefined}><KeyRound size={18}/><span className="nav-label">Cambiar mi contraseña</span></button>}
   </div>}
  </div>}
- <button onClick={logout} title="Cerrar sesión" aria-label="Cerrar sesión"><LogOut size={20}/><span className="nav-label">Cerrar sesión</span></button><span className="nav-foot">BOGATI</span></nav>
+ <span className="nav-foot">BOGATI</span></nav>
  <div className="app-panel"><Announcements key={session.email||session.actor} account={session.email||session.actor} open={section==='announcements'} destinationError={destinationError} onCount={setAnnouncementCount}/>{section!=='announcements'&&<div className="announcement-module-content">{section==='horeca-crm'&&canUseCrm?<HorecaCrm key={crmTarget.sequence} focusTask={crmTarget.task} focusContact={crmTarget.sequence===0&&destination?.type==='contact'?destination.id:null} focusCampaign={crmTarget.sequence===0&&destination?.type==='campaign'?destination.id:null}/>:section==='access'&&role==='admin'?<AccessSettings onLogout={logout} onUsersChange={updateAccountPermissions}/>:section==='password'&&session?.canChangePassword?<AccountPassword onLogout={logout}/>:section==='horeca'&&canUseHoreca?<HorecaSection canUseCrm={canUseCrm} request={horecaRequest} onViewChange={setHorecaView}/>:section==='convenios-simulator'&&canSimulate?<PromotionSimulator/>:inConvenios&&canUseConvenios?<ConveniosWorkspace initialOfferId={section==='convenios'&&destination?.type==='convenio'?destination.id:null} permission={session.convenios} actor={session.actor}/>:<ProductSection initialRecordId={(destination?.type==='product'&&productView==='recipes')||(destination?.type==='material'&&productView==='materials')?destination.id:null} section={productView==='development'?(canDevelop?'development':'recipes'):role==='viewer'?'recipes':productView} setSection={setProductView}/>}</div>}</div>
+ <Profile session={session} logout={logout} password={()=>setSection("password")}/>
  {canUseCrm&&<CrmNotifications key={session.email} email={session.email} onOpen={openCrm}/>}
  </>}
  </div>;

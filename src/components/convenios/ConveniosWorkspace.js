@@ -258,7 +258,7 @@ function Activity({record}){
   <summary>Historial</summary>
   <ol className="cv-history">{record.activity.map((event,index)=><li key={index}>
    <strong>{offerEvents[event.action]}</strong>
-   <span>Versión {event.version} · {displayTime.format(new Date(event.at))} · {event.actor}{event.pdvIds.length?' · '+event.pdvIds.length+' PDV':''}</span>
+   <span>Versión {event.version} · {displayTime.format(new Date(event.at))} · {event.actorName||event.actor}{event.pdvIds.length?' · '+event.pdvIds.length+' PDV':''}</span>
    {event.note&&<p>{event.note}</p>}
      {event.changes?.length>0&&<details className="cv-disclosure"><summary>Ver qué cambió</summary>{event.changes.map((change,i)=><div className="cv-history-change" key={i}><strong>{change.field}</strong><div>Antes: {change.before||'Sin texto'}</div><div>Después: {change.after||'Sin texto'}</div></div>)}</details>}
   </li>)}</ol>
@@ -476,7 +476,7 @@ export default function ConveniosWorkspace({permission,actor,initialOfferId}){
    <div>
     <h1>{newOffer?(selected.type==='Convenio'?'Nuevo convenio':'Nueva promoción'):details?.title||'Convenios y promociones'}</h1>
     {details&&<div className="cv-subtitle">{caseType(details)}{details.partner&&searchable(details.partner)!==searchable(details.title)?' · '+details.partner:''}{staffRecord&&' · Versión '+staffRecord.current.number}</div>}
-    {(newOffer||staffRecord&&!preview)&&<p className="cv-subtitle cv-requester">Solicitante · {staffRecord?.author??actor}</p>}
+    {(newOffer||staffRecord&&!preview)&&<p className="cv-subtitle cv-requester">Solicitante · {staffRecord?.authorName||staffRecord?.author||actor}</p>}
     {staffRecord?.replicatedFrom&&!preview&&<p className="cv-subtitle">Replicada de {staffRecord.replicatedFrom.title}</p>}
     {isPdv&&data?.pdv&&!selected&&<p className="cv-place"><Store size={17}/>{data.pdv.name}</p>}
    </div>

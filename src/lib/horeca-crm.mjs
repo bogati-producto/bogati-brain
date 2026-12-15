@@ -85,13 +85,13 @@ export function crmView(state,actor,users,{createdByMe=false}={}) {
   }):null;
   return {contacts,deals:state.deals.filter(deal=>visible.has(deal.contactId)),tasks:state.tasks.filter(task=>visible.has(task.contactId)),
     history:state.history.filter(event=>visible.has(event.contactId)),campaigns,report,canManageCampaigns:actor.role==='manager'&&actor.campaigns,
-    users:users.map(user=>({id:user.id,email:label(user.id)})),me:actor.id};
+    users:users.map(user=>({id:user.id,...(user.name?{name:user.name}:{}),email:label(user.id)})),me:actor.id};
 }
 
 export function applyCrm(state,action,actor,users,quote,now) {
   const id=()=>crypto.randomUUID();
   const contactOf=contactId=>{const contact=byId(state.contacts,contactId);must(canWork(contact,actor),'Contacto no disponible.',404);return contact;};
-  const log=(contact,kind,detail,dealId=null,links={})=>state.history.push({id:id(),contactId:contact.id,kind,detail,dealId,...links,by:actor.email,at:now});
+  const log=(contact,kind,detail,dealId=null,links={})=>state.history.push({id:id(),contactId:contact.id,kind,detail,dealId,...links,by:actor.email,byName:actor.name,at:now});
   const assign=userId=>{must(byId(users,userId),'Selecciona una cuenta con acceso al CRM.');return userId;};
   const campaignIds=value=>{
     must(Array.isArray(value)&&value.length<=200&&value.every(key=>byId(state.campaigns,key)),'Revisa las campañas elegidas.');
