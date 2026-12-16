@@ -1,6 +1,6 @@
 import {RecipeError} from './recipe-errors.mjs';
 import {announcementDestinationUrl} from './announcement-destinations.mjs';
-import {canManageAnnouncement,canPublishAnnouncements} from './announcement-access.mjs';
+import {canReadResults,canManageAnnouncement,canPublishAnnouncements} from './announcement-access.mjs';
 
 export const announcementStyles=[
  ['Atardecer','#9e340f','#d85a18'],['Frambuesa','#891b48','#bf315d'],
@@ -22,7 +22,9 @@ function matches(item,user){
 
 const started=(item,now)=>item.startsAt<=now;
 const active=(item,now)=>started(item,now)&&!item.archivedAt&&(!item.endsAt||now<item.endsAt);
-const canSee=(item,user)=>matches(item,user)||Boolean(user.userId&&item.createdById===user.userId);
+const canSee=(item,user)=>user.storeRole&&item.audience==='pdv'
+ ?item.pdvIds.some(id=>user.storeIds.includes(id))
+ :matches(item,user)||Boolean(!user.storeRole&&user.userId&&item.createdById===user.userId);
 const receipt=(state,item,id)=>state.receipts[item.id]?.[id];
 const fail=(message,status=400)=>{throw new RecipeError(message,status);};
 const field=(value,label,max,required=false)=>{
@@ -37,15 +39,16 @@ function date(value,fallback){
 }
 
 export function announcementView(state,session,users,directory,now,manage=false){
- const managing=manage&&canPublishAnnouncements(session);
+ const managing=manage&&(canPublishAnnouncements(session)||canReadResults(session));
  const visible=state.items.filter(item=>canSee(item,session));
  const nextChangeAt=visible.filter(item=>!item.archivedAt)
   .flatMap(item=>[item.startsAt,item.endsAt]).filter(date=>date&&date>now).sort()[0];
- const items=state.items.filter(item=>managing?canManageAnnouncement(session,item):(started(item,now)&&canSee(item,session)))
+ const items=state.items.filter(item=>managing?(canManageAnnouncement(session,item)||(canReadResults(session)&&!canPublishAnnouncements(session)&&started(item,now)&&canSee(item,session))):(started(item,now)&&canSee(item,session)))
   .sort((a,b)=>Number(b.priority)-Number(a.priority)||b.startsAt.localeCompare(a.startsAt)||b.createdAt.localeCompare(a.createdAt));
- return {canPublish:canPublishAnnouncements(session),nextChangeAt,items:items.map(item=>{
+ return {canReadResults:canReadResults(session),canPublish:canPublishAnnouncements(session),nextChangeAt,items:items.map(item=>{
   const result={...item,active:active(item,now),receivedAt:receipt(state,item,session.userId)?.at};
-  if(!managing)return result;
+  if(session.storeRole)result.pdvIds=item.pdvIds.filter(id=>session.storeIds.includes(id));
+  if(!managing||!canReadResults(session))return result;
   const grouped=new Map();
   for(const user of users.filter(user=>matches(item,user))){
    const key=item.audience==='pdv'?user.pdvId:user.id;
@@ -81,6 +84,7 @@ export function applyAnnouncement(state,action,session,directory,now){
  if(action.id&&(!prior||prior.archivedAt))fail('Anuncio no disponible para edición.',404);
  if(prior&&prior.version!==action.version)fail('El anuncio cambió. Actualiza la lista y vuelve a abrirlo.',409);
  const title=field(action.title,'título',90,true),message=field(action.message,'mensaje',300,true);
+ if(session.storeRole&&(action.audience!=='pdv'||!Array.isArray(action.pdvIds)||action.pdvIds.some(id=>!session.storeIds.includes(id))))fail('Solo puedes anunciar a los PDV asignados.',403);
  if(!Object.hasOwn(announcementAudiences,action.audience))fail('Elige los destinatarios.');
  const pdvIds=action.audience==='pdv'&&Array.isArray(action.pdvIds)?[...new Set(action.pdvIds)]:[];
  if(action.audience==='pdv'&&(!pdvIds.length||!pdvIds.every(id=>directory.some(row=>row.id===id))))fail('Selecciona PDV del directorio.');

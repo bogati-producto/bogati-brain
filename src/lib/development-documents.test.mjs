@@ -18,8 +18,9 @@ test('document ownership, folders, sharing and deletion are enforced on the serv
     const makeUser=(email, role, flags={})=>({id:crypto.randomUUID(),credentialVersion:crypto.randomUUID(),email,role,...flags});
     const owner=makeUser('producto@bogati.ec','admin');
     const editor=makeUser('equipo@bogati.test','viewer',{development:true});
+    const reader=makeUser('reader@bogati.test','viewer',{development:true,developmentReadOnly:true});
     const pdv=makeUser('pdv@bogati.test','viewer',{development:true,convenios:'pdv'});
-    const access={secret:crypto.randomUUID(),users:[owner,editor,pdv]};
+    const access={secret:crypto.randomUUID(),users:[owner,editor,pdv,reader]};
     writeFileSync('.local-data/recipe-access.json',JSON.stringify(access));
     const origin='http://localhost:3000';
     const call=(handler,user,body,id)=>handler(new Request(`${origin}/api/recipes/development${id?'?id='+id:''}`,{
@@ -36,6 +37,10 @@ test('document ownership, folders, sharing and deletion are enforced on the serv
     assert.equal((await call(GET,pdv,null,canvas.id)).status,403);
     assert.equal((await call(POST,owner,{action:'share',id:canvas.id,recipients:[pdv.id]})).status,400);
     assert.equal((await call(POST,owner,{action:'share',id:canvas.id,recipients:[editor.id]})).status,200);
+    assert.equal((await call(POST,owner,{action:'share',id:canvas.id,recipients:[editor.id,reader.id]})).status,200);
+    assert.equal((await call(GET,reader,null,canvas.id)).status,200);
+    assert.equal((await call(PUT,reader,{canvas:{...canvas,id:crypto.randomUUID()},revision:0})).status,403);
+    assert.equal((await call(POST,reader,{action:'folder',name:'Nueva'})).status,403);
     const shared=await (await call(GET,editor,null,canvas.id)).json();
     assert.equal(shared.owned,false);
     assert.equal(shared.folder,null);

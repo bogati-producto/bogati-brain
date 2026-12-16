@@ -115,7 +115,7 @@ export default function Announcements({open,account,onCount,destinationError}){
   return ()=>{clearTimeout(timer);controller.abort();};
  },[nextChangeAt]);
  const items=feed?.items||[];
- const activeTab=feed?.canPublish?tab:'inbox';
+ const activeTab=(feed?.canPublish||feed?.canReadResults)?tab:'inbox';
  const count=items.filter(item=>item.active&&!item.receivedAt).length;
  useEffect(()=>{onCount(count);},[count,onCount]);
  const banner=items.find(item=>item.active&&!item.receivedAt&&!hidden.includes(item.bannerVersion)&&
@@ -143,7 +143,7 @@ export default function Announcements({open,account,onCount,destinationError}){
  }
  function startEditor(item){
   setError('');setFilter('');setPasted('');setPasteResult('');
-  setDraft(item?{...item,startsAt:toLocal(item.startsAt),endsAt:toLocal(item.endsAt)}:newDraft());
+  setDraft(item?{...item,startsAt:toLocal(item.startsAt),endsAt:toLocal(item.endsAt)}:{...newDraft(),audience:admin?.restricted?'pdv':'all'});
  }
  function save(event){
   event.preventDefault();
@@ -160,10 +160,10 @@ export default function Announcements({open,account,onCount,destinationError}){
    {destinationError&&<p className="announcement-error" role="status">{destinationError}</p>}
    {banner&&<Banner item={banner} busy={busy} onClose={()=>hide(banner)} onReceive={feed.canReceive?()=>mutate(receiveAction(banner)):null}/>}
    <header className="announcement-header"><div><h1>Anuncios</h1></div>
-    {activeTab==='manage'&&admin&&!draft&&<button className="announcement-primary" onClick={()=>startEditor()}>Nuevo anuncio</button>}</header>
+    {activeTab==='manage'&&admin?.canPublish&&!draft&&<button className="announcement-primary" onClick={()=>startEditor()}>Nuevo anuncio</button>}</header>
    <nav className="announcement-tabs" aria-label="Secciones de anuncios">
     <button aria-pressed={activeTab==='inbox'} onClick={()=>{setTab('inbox');setError('');}}>Bandeja</button>
-    {feed?.canPublish&&<button aria-pressed={activeTab==='manage'} onClick={refreshManage}>Publicación y confirmaciones</button>}
+    {(feed?.canPublish||feed?.canReadResults)&&<button aria-pressed={activeTab==='manage'} onClick={refreshManage}>{feed.canPublish?'Publicación':'Resultados'}{feed.canPublish&&feed.canReadResults?' y confirmaciones':''}</button>}
    </nav>
    {error&&<p className="announcement-error" role="alert">{error}</p>}
    {activeTab==='inbox'&&<div className="announcement-list">
@@ -176,20 +176,20 @@ export default function Announcements({open,account,onCount,destinationError}){
    </div>}
    {activeTab==='manage'&&!admin&&!error&&<p role="status">Cargando publicaciones…</p>}
    {activeTab==='manage'&&admin&&!draft&&<div className="announcement-list">
-    {!admin.items.length&&<p>Crea el primer anuncio para tu equipo.</p>}
+    {!admin.items.length&&<p>Todavía no hay anuncios disponibles.</p>}
     {admin.items.map(item=>{
-     const confirmed=item.recipients.filter(row=>row.at).length;
+     const confirmed=item.recipients?.filter(row=>row.at).length;
      return <article className="announcement-record" key={item.id}>
       <Banner item={item} preview/>
       <div className="announcement-record-meta">
-       <p>{item.createdByName&&item.createdByName+" · "}{announcementAudiences[item.audience]} · {item.archivedAt?'Archivado':item.active?'Activo':Date.parse(item.startsAt)>clock?'Programado':'Finalizado'} · {confirmed} de {item.recipients.length} confirmaron</p>
+       <p>{item.createdByName&&item.createdByName+" · "}{announcementAudiences[item.audience]} · {item.archivedAt?'Archivado':item.active?'Activo':Date.parse(item.startsAt)>clock?'Programado':'Finalizado'}{item.recipients&&<> · {confirmed} de {item.recipients.length} confirmaron</>}</p>
        {!item.archivedAt&&!item.active&&Date.parse(item.startsAt)>clock&&<p>Se mostrará desde {dateFormat.format(new Date(item.startsAt))}.</p>}
-       {!item.archivedAt&&<div className="announcement-actions"><button onClick={()=>startEditor(item)}>Editar</button>
+       {admin.canPublish&&!item.archivedAt&&<div className="announcement-actions"><button onClick={()=>startEditor(item)}>Editar</button>
         <button disabled={busy} onClick={()=>{if(window.confirm('¿Archivar este anuncio? La barra dejará de mostrarse.'))void mutate({type:'archive',id:item.id});}}>Archivar</button></div>}
       </div>
-      <details><summary>Ver confirmaciones</summary>
+      {item.recipients&&<details><summary>Ver confirmaciones</summary>
        <ul>{item.recipients.map(row=><li key={row.id}><strong>{row.label}</strong> · {row.at?['Recibido',dateFormat.format(new Date(row.at)),item.audience==='pdv'?row.by:null].filter(Boolean).join(' · '):row.noAccount?'Sin cuenta vinculada':'Pendiente'}</li>)}</ul>
-      </details>
+      </details>}
      </article>;
     })}
    </div>}
@@ -198,7 +198,7 @@ export default function Announcements({open,account,onCount,destinationError}){
      <h2>{draft.id?'Editar anuncio':'Nuevo anuncio'}</h2>
      <label>Título<input required maxLength={90} value={draft.title} onChange={event=>change('title',event.target.value)}/></label>
      <label>Mensaje<textarea required maxLength={300} rows={3} value={draft.message} onChange={event=>change('message',event.target.value)}/></label>
-     <label>Destinatarios<select value={draft.audience} onChange={event=>change('audience',event.target.value)}>{Object.entries(announcementAudiences).map(([key,label])=><option key={key} value={key}>{label}</option>)}</select></label>
+     <label>Destinatarios<select value={draft.audience} onChange={event=>change('audience',event.target.value)}>{Object.entries(announcementAudiences).filter(([key])=>!admin.restricted||key==='pdv').map(([key,label])=><option key={key} value={key}>{label}</option>)}</select></label>
      {draft.audience==='pdv'&&<fieldset><legend>PDV seleccionados ({draft.pdvIds.length})</legend>
       <label>Buscar PDV<input type="search" value={filter} onChange={event=>setFilter(event.target.value)}/></label>
       <div className="announcement-pdvs">{admin.directory.filter(row=>row.name.toLowerCase().includes(filter.trim().toLowerCase())).map(row=><label key={row.id} className="announcement-check"><input type="checkbox" checked={draft.pdvIds.includes(row.id)} onChange={event=>change('pdvIds',event.target.checked?[...draft.pdvIds,row.id]:draft.pdvIds.filter(id=>id!==row.id))}/>{row.name}</label>)}</div>

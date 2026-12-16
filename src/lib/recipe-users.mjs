@@ -19,7 +19,7 @@ export function publicUsers(access){
  return (access.users||[]).map(user=>{
   const {id,email,phone,role,canChangePassword,horeca}=user;
   const convenio=convenioIdentity(user);
-  return {id,email,name:accountName(user),lastLoginAt:user.lastLoginAt||null,createdAt:user.createdAt||null,phone,role,canChangePassword,announcementRole:announcementRole(user),...(canUseDevelopment(user)?{development:true}:{}),...(crmRole(user)!=='none'?{crmRole:crmRole(user),crmCampaigns:crmCampaigns(user)}:{}),canExportRecipes:user.canExportRecipes===true,horeca:horecaPermission(horeca),...(conveniosEnabled()&&convenio.convenios!=='none'?convenio:{})};
+  return {id,email,...(user.developmentReadOnly?{developmentReadOnly:true}:{}),...(user.announcementResults!==undefined?{announcementResults:user.announcementResults}:{}),...(user.storeRole?{storeRole:user.storeRole,storeIds:user.storeIds}:{}),name:accountName(user),lastLoginAt:user.lastLoginAt||null,createdAt:user.createdAt||null,phone,role,canChangePassword,announcementRole:announcementRole(user),...(canUseDevelopment(user)?{development:true}:{}),...(crmRole(user)!=='none'?{crmRole:crmRole(user),crmCampaigns:crmCampaigns(user)}:{}),canExportRecipes:user.canExportRecipes===true,horeca:horecaPermission(horeca),...(conveniosEnabled()&&convenio.convenios!=='none'?convenio:{})};
  });
 }
 
@@ -42,7 +42,31 @@ export function changeRecipeUsers(access,body,request,directory){
   return {...access,users:users.map(user=>user.id===current.id?{...user,...credentials(body.password)}:user)};
  }
  assert(session.role==='admin','Solo Edición puede administrar usuarios.',403);
+ const target=users.find(u=>u.id===body.id);
+ if(body.storeRole!==undefined||target?.storeRole){
+  assert(managesRecipeExports(session),'Solo Coordinación de Producto gestiona estas cuentas.',403);
+  if(body.action!=='resetUserPassword'){
+   assert(['createUser','updateUser'].includes(body.action)&&['','manager','zonal'].includes(body.storeRole),'Selecciona un cargo válido.');
+   if(body.storeRole){
+    assert(target?.email!=='producto@bogati.ec'&&accountEmail(body.email)!=='producto@bogati.ec','Conserva la cuenta de Producto.');
+    const places=directory??pdvDirectory();
+    assert(conveniosEnabled()&&Array.isArray(body.storeIds)&&body.storeIds.length&&body.storeIds.every(id=>places.some(p=>p.id===id)),'Selecciona al menos un PDV válido.');
+    body={...body,role:'viewer',convenios:'none',announcementRole:'publisher'};
+   }
+  }
+ }
+ const assignment=body.storeRole===undefined?{}:{storeRole:body.storeRole,storeIds:body.storeRole?[...new Set(body.storeIds)]:[]};
  const announcementPermission={};
+ for(const key of ['developmentReadOnly','announcementResults']){
+  if(body[key]===undefined)continue;
+  assert(managesRecipeExports(session),'Solo Producto administra este permiso.',403);
+  assert(typeof body[key]==='boolean','Revisa los permisos del módulo.');
+  announcementPermission[key]=body[key];
+ }
+ if(body.convenios==='pdv'){
+  assert(!target?.storeRole||body.storeRole==='','Revisa el tipo de cuenta.');
+  Object.assign(announcementPermission,{crmRole:'none',crmCampaigns:false,development:false,developmentReadOnly:false,announcementResults:false});
+ }
  if(body.announcementRole!==undefined){
   assert(managesRecipeExports(session),'Solo Coordinación de Producto asigna permisos de Anuncios.',403);
   assert(Object.hasOwn(announcementRoles,body.announcementRole),'Elige un permiso válido para Anuncios.');
@@ -87,7 +111,7 @@ export function changeRecipeUsers(access,body,request,directory){
   assert(validPassword(body.password),'Usa una contraseña de 8 a 200 caracteres.');
   assert(!users.some(user=>user.email===email),'Ya existe un usuario con ese correo.',409);
   const convenio=convenioAccountFields(body,directory);
-  return {...access,users:[...users,{id:randomUUID(),...identity(),createdAt:new Date().toISOString(),email,phone:body.phone.trim(),role:body.role,canChangePassword:body.canChangePassword,horeca:horecaPermission(body.horeca),...convenio,...exportPermission,...developmentPermission,...crmPermission,...announcementPermission,...credentials(body.password)}]};
+  return {...access,users:[...users,{id:randomUUID(),...identity(),...assignment,createdAt:new Date().toISOString(),email,phone:body.phone.trim(),role:body.role,canChangePassword:body.canChangePassword,horeca:horecaPermission(body.horeca),...convenio,...exportPermission,...developmentPermission,...crmPermission,...announcementPermission,...credentials(body.password)}]};
  }
  const current=users.find(user=>user.id===body.id);
  assert(current,'Usuario no encontrado.',404);
@@ -97,7 +121,7 @@ export function changeRecipeUsers(access,body,request,directory){
   assert(roles.has(body.role)&&typeof body.canChangePassword==='boolean','Revisa el rol y el permiso de contraseña.');
   assert(current.id!==session.userId||body.role===session.role,'Pide a otro editor que cambie tu rol.',409);
   changes={...identity(current),phone:body.phone.trim(),role:body.role,canChangePassword:body.canChangePassword,horeca:body.horeca??horecaPermission(current.horeca),...convenioAccountFields(body,directory)};
-  Object.assign(changes,exportPermission,developmentPermission,crmPermission,announcementPermission);
+  Object.assign(changes,assignment,exportPermission,developmentPermission,crmPermission,announcementPermission);
   if(changes.convenios==='pdv')changes.announcementRole='none';
   if(current.role!==body.role)changes.credentialVersion=randomUUID();
  }else if(body.action==='resetUserPassword'){

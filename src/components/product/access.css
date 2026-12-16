@@ -104,3 +104,19 @@
 .app-layout .crm-notifications{right:58px}
 .app-layout .app-panel{margin-top:54px;height:calc(100% - 54px)}
 @media(max-width:700px){.app-layout .app-panel{margin-top:0;height:auto}.app-layout .main-navigation{padding-right:106px}}
+
+.store-choices{max-height:250px;overflow:auto;display:grid;grid-template-columns:repeat(auto-fit,minmax(min(280px,100%),1fr));gap:5px}
+.store-choices label{display:flex;align-items:center;gap:9px;padding:10px;font-size:12px;border-radius:8px;cursor:pointer}
+.store-choices label:has(:checked){background:#fff1e7;color:#8d3706}
+.store-choices input[type=checkbox]{width:16px;height:16px;accent-color:#bd530c}
+.store-choices small{margin-left:auto;white-space:nowrap}
+.identity-table select{margin-left:8px;border:1px solid #e5dbd2;background:white;border-radius:6px;padding:5px}
+
+.module-wide{grid-column:1/-1}
+.module-permissions{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,320px),1fr));gap:14px}
+.module-permissions>section{display:flex;flex-direction:column;gap:12px;border:1px solid #eee5dd;border-radius:14px;background:#fff;padding:18px;min-width:0}
+.module-permissions h3{font-size:16px;color:#883809;margin:0;border-bottom:1px solid #f3ebe4;padding-bottom:11px}
+.module-permissions p{font-size:13px;line-height:1.5;margin:0;color:#675d54}
+.module-permissions label:not(.access-checkbox){display:grid;gap:6px;font-size:13px;font-weight:550}
+.module-permissions select{width:100%;min-width:0;background:#fffcf9;border:1px solid #e9ded3;border-radius:8px;padding:10px;font-size:13px;color:#312821}
+.access-editor .module-permissions .access-checkbox{margin:0}

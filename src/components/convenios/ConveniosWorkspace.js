@@ -369,7 +369,8 @@ export default function ConveniosWorkspace({permission,actor,initialOfferId}){
  const workspace=useRef(null);
  const selectedId=selected?.id;
  const access=data?.permission??permission;
- const isPdv=access==='pdv',coordinator=access==='coordinator';
+ const [location,setLocation]=useState('');
+ const operations=access==='operations',isPdv=operations||access==='pdv',coordinator=access==='coordinator';
  function receive(result){
   const received=Date.now();
   setClock(received);
@@ -413,7 +414,7 @@ export default function ConveniosWorkspace({permission,actor,initialOfferId}){
  const staffList=!publishedList&&!registerList;
  const records=data?.records||[];
  const ecuadorClock=offerClock(new Date(clock+clockOffset));
- const active=(isPdv?records:data?.active||[]).map(offer=>currentPublishedOffer(offer,ecuadorClock)).filter(Boolean);
+ const active=(isPdv?records:data?.active||[]).filter(o=>!location||o.locations?.includes(location)).map(o=>location?{...o,details:{...o.details,benefits:o.details.benefits.filter(b=>!b.locations||b.locations.includes(location))}}:o).map(offer=>currentPublishedOffer(offer,ecuadorClock)).filter(Boolean);
  const expired=data?.expired||[];
  const newOffer=selected?.id==='new';
  const expiredDetail=selected?.view==='expired';
@@ -478,6 +479,7 @@ export default function ConveniosWorkspace({permission,actor,initialOfferId}){
     {details&&<div className="cv-subtitle">{caseType(details)}{details.partner&&searchable(details.partner)!==searchable(details.title)?' · '+details.partner:''}{staffRecord&&' · Versión '+staffRecord.current.number}</div>}
     {(newOffer||staffRecord&&!preview)&&<p className="cv-subtitle cv-requester">Solicitante · {staffRecord?.authorName||staffRecord?.author||actor}</p>}
     {staffRecord?.replicatedFrom&&!preview&&<p className="cv-subtitle">Replicada de {staffRecord.replicatedFrom.title}</p>}
+    {operations&&data&&!selected&&<select aria-label="Filtrar por punto de venta" className="cv-place" value={location} onChange={e=>setLocation(e.target.value)} hidden={expiredList}><option value="">Todos los PDV asignados</option>{data.directory.map(p=><option key={p.id}>{p.name}</option>)}</select>}
     {isPdv&&data?.pdv&&!selected&&<p className="cv-place"><Store size={17}/>{data.pdv.name}</p>}
    </div>
    {!isPdv&&data&&!selected&&<div className="cv-actions">
@@ -536,7 +538,7 @@ export default function ConveniosWorkspace({permission,actor,initialOfferId}){
    {!record&&!newOffer&&<p className="cv-notice" role="status">El convenio enlazado ya no está disponible para tu cuenta.</p>}
    {returned&&<p className="cv-error"><strong>Corrección solicitada</strong> · {returned.note}</p>}
    {editing&&<div hidden={preview}><OfferEditor key={staffRecord?staffRecord.id+':'+staffRecord.revision:'new'} record={staffRecord} directory={data.directory} coordinator={coordinator} newType={selected.type} onSave={act} busy={busy}/></div>}
-   {record&&publishedDetail&&<><CheckoutOverview key={record.id+':'+record.version} offer={record}/><details className="cv-panel cv-disclosure cv-checkout-conditions"><summary>Ver condiciones y arte</summary><OfferContents offer={record} locations={isPdv?[data.pdv.name]:publishedLocations(record)}/></details></>}
+   {record&&publishedDetail&&<><CheckoutOverview key={record.id+':'+record.version} offer={record}/><details className="cv-panel cv-disclosure cv-checkout-conditions"><summary>Ver condiciones y arte</summary><OfferContents offer={record} locations={data.pdv?[data.pdv.name]:publishedLocations(record)}/></details></>}
    {liveGuide&&editingGuide&&<EditCheckoutGuide guide={liveGuide} agreement={caseType(details)==='Convenio'} artworkUrl={details.artwork} busy={busy} error={error} onClose={()=>{setEditingGuide(false);setError('');}} onSave={act}/>}
    {staffRecord&&preview&&<><p className="cv-notice">Vista PDV de la versión guardada.</p><CheckoutOverview offer={staffRecord.current}/><details className="cv-panel cv-disclosure cv-checkout-conditions"><summary>Ver condiciones y arte</summary><OfferContents offer={staffRecord.current} directory={data.directory}/></details></>}
    {staffRecord&&!editing&&!preview&&<>

@@ -182,6 +182,7 @@ function SimpleTable({rows, autoFocus, onChange}) {
 }
 
 export default function DevelopmentWorkspace() {
+  const [readOnly,setReadOnly]=useState(false);
   const [library, setLibrary] = useState([]);
   const [folders,setFolders] = useState([]);
   const [recipients,setRecipients] = useState([]);
@@ -209,6 +210,8 @@ export default function DevelopmentWorkspace() {
     let active = true;
     request(endpoint).then(data => {
       if (!active) return;
+      setReadOnly(!!data.readOnly);
+      if(data.readOnly){setView('shared');setDetails({owned:false,sharedWith:[]});}
       setLibrary(data.canvases);
       setFolders(data.folders);
       setRecipients(data.recipients);
@@ -216,7 +219,7 @@ export default function DevelopmentWorkspace() {
       const blank = blankCanvas();
       saveState.current = {canvas:blank, revision:0, saved:blank, promise:null};
       setFocusBlock(blank.blocks[0].id);
-      setCanvas(blank);
+      setCanvas(data.readOnly?null:blank);
     }).catch(error => {if (active) setError(error.message);});
     return () => {active = false;};
   }, []);
@@ -449,9 +452,9 @@ export default function DevelopmentWorkspace() {
     <div className="dev-layout">
       <aside className="dev-library" aria-label="Documentos">
         <h1>Documentos</h1>
-        <button className="dev-document" disabled={!materials || opening} onClick={() => open(null)}><Plus size={15}/>Nuevo documento</button>
+        {!readOnly&&<button className="dev-document" disabled={!materials || opening} onClick={() => open(null)}><Plus size={15}/>Nuevo documento</button>}
         <div className="dev-library-tabs"><button aria-pressed={view==='mine'} onClick={()=>setView('mine')}>Mis documentos</button><button aria-pressed={view==='shared'} onClick={()=>setView('shared')}>Compartidos conmigo</button></div>
-        {view==='mine'&&<div className="dev-folder-nav"><label className="dev-sr" htmlFor="dev-folder">Carpeta</label><select id="dev-folder" value={folder||''} onChange={event=>setFolder(event.target.value||null)}><option value="">Sin carpeta</option>{folders.map(item=><option key={item.id} value={item.id}>{item.name}</option>)}</select><button className="dev-action" title="Nueva carpeta" aria-label="Nueva carpeta" disabled={!materials||opening} onClick={()=>{setError('');setDialog('folder');}}><FolderPlus size={16}/></button></div>}
+        {view==='mine'&&<div className="dev-folder-nav"><label className="dev-sr" htmlFor="dev-folder">Carpeta</label><select id="dev-folder" value={folder||''} onChange={event=>setFolder(event.target.value||null)}><option value="">Sin carpeta</option>{folders.map(item=><option key={item.id} value={item.id}>{item.name}</option>)}</select>{!readOnly&&<button className="dev-action" title="Nueva carpeta" aria-label="Nueva carpeta" disabled={!materials||opening} onClick={()=>{setError('');setDialog('folder');}}><FolderPlus size={16}/></button>}</div>}
         {library.filter(item=>view==='mine'?item.owned&&item.folder===folder:!item.owned).map(item => <button key={item.id} className="dev-document" aria-current={item.id === canvas?.id ? 'page' : undefined} disabled={opening} onClick={() => open(item.id)}><FileText size={15}/>{titleOf(item.id === canvas?.id ? {title:listTitle(canvas)} : item)}</button>)}
         {view==='shared'&&materials&&!library.some(item=>!item.owned)&&<small className="dev-library-note">Aún no tienes documentos compartidos.</small>}
         {canvas&&(dirty||library.some(item=>item.id===canvas.id))&&<div className="dev-document-actions">
@@ -475,7 +478,7 @@ export default function DevelopmentWorkspace() {
       }}>
           <p className="dev-sr" role="status">{busy ? 'Guardando' : dirty ? 'Cambios pendientes' : 'Guardado'}</p>
           <p className="dev-sr" role="status">{feedback}</p>
-          {!details.owned&&<p className="dev-shared-note">Compartido por {details.ownerEmail || 'otra cuenta'} · Solo lectura</p>}
+          {!details.owned&&<p className="dev-shared-note">{details.ownerEmail===undefined?'Selecciona un documento':'Compartido por'} {details.ownerEmail || 'otra cuenta'} · Solo lectura</p>}
           <fieldset disabled={opening || !details.owned}>
             {canvas.title && <input className="dev-title" aria-label="Título del lienzo" maxLength={140} value={canvas.title} onChange={event => change(current => ({...current, title:event.target.value}))}/>}
             {canvas.blocks.map((block,index) => {

@@ -42,7 +42,7 @@ test('The standalone simulator compares the same basket at two prices using each
 import {currentPublishedOffer,duplicateBenefit,editableOffer,formatRedemptionLimit,matchPastedPdvs,offerAvailability,offerClock,offerEmail,searchable} from './convenio-display.mjs';
 import {openConvenioStore} from './convenio-store.mjs';
 import {GET,POST} from '../app/api/recipes/convenios/route.js';
-import {POST as saveAccess} from '../app/api/recipes/access/route.js';
+import {GET as readAccess,POST as saveAccess} from '../app/api/recipes/access/route.js';
 import {POST as signIn} from '../app/api/recipes/session/route.js';
 
 const colon={id:'pich-quito-norte-la-colon',name:'PICH QUITO NORTE LA COLON'};
@@ -501,6 +501,28 @@ async function verifyPdvAccess(storage){
   }
   const local=await account('lacolon@bogati.test',colon);
   const other=await account('chillogallo@bogati.test',chillogallo);
+  const assigned=[];
+  for(const storeRole of ['manager','zonal']){
+   const body={action:'createUser',name:'Responsable prueba',email:storeRole+'@example.invalid',password:'only-for-test',phone:'0991234567',canChangePassword:true,storeRole,storeIds:[colon.id]};
+   assert.equal((await saveAccess(request('access',product,{...body,storeIds:['missing']}))).status,400);
+   const saved=await saveAccess(request('access',product,body));
+   assert.equal(saved.status,200);
+   const user=(await saved.json()).users.find(u=>u.email===body.email);
+   const signed=await signIn(request('session',null,{email:body.email,password:body.password}));
+   user.cookie=signed.headers.get('set-cookie').split(';')[0];
+   assigned.push(user);
+   assert.equal(user.convenios,'operations');
+   assert.equal(user.role,'viewer');
+   const limited=await (await readAccess(request('access',user))).json();
+   assert.deepEqual(limited.users.map(u=>u.pdvId),[colon.id]);
+   assert.equal(limited.readOnly,true);
+   assert.equal((await call(user,{action:'create'})).status,403);
+  }
+  const reassigned=async storeIds=>{
+   const u=assigned[0];
+   const saved=await saveAccess(request('access',product,{action:'updateUser',id:u.id,name:u.name,phone:u.phone,canChangePassword:true,storeRole:'manager',storeIds}));
+   assert.equal(saved.status,200);
+  };
   assert.equal((await call(null)).status,401);
   assert.equal((await call(unassigned)).status,403);
   const {date}=offerClock(new Date());
@@ -540,6 +562,11 @@ async function verifyPdvAccess(storage){
   assert.deepEqual((await (await call(community)).json()).active,[]);
   await mutate(product,'sent');
   await mutate(product,'confirm',{pdvIds:[colon.id]});
+  for(const user of assigned)assert.equal((await (await call(user)).json()).records.length,1);
+  await reassigned([chillogallo.id]);
+  assert.equal((await (await call(assigned[0])).json()).records.length,0);
+  assert.equal((await photo(photoPath,assigned[0])).status,404);
+  assert.equal((await (await call(assigned[1])).json()).records.length,1);
   const view=await (await call(local)).json();
   assert.equal(view.records.length,1);
   assert.equal(view.records[0].details.benefits[0].charge,'$5,50');

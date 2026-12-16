@@ -18,6 +18,7 @@ async function authorize(req) {
   const access = await currentAccess();
   const session = recipeSession(req, access);
   if (!session?.userId || !session.development) throw new RecipeError('Tu cuenta requiere acceso a Desarrollo de Producto.', 403);
+  if(session.developmentReadOnly&&req.method!=='GET')throw new RecipeError('Solo tienes permiso para consultar documentos.',403);
   return {session, users:access.users || []};
 }
 
@@ -61,7 +62,7 @@ export async function GET(req) {
       if (!canvasId(id)) throw new RecipeError('Identificador inválido.');
       const info = remote ? await cloudDocument(id,user) : metadata(db,id,user);
       const record = remote ? info : db.prepare('SELECT value, revision FROM canvases WHERE id=?').get(id);
-      const owned = info.owner === user;
+      const owned = info.owner === user && !session.developmentReadOnly;
       const sharedWith = !owned ? [] : remote ? info.recipients : db.prepare('SELECT recipient FROM document_shares WHERE document=?').all(id).map(row => row.recipient);
       return Response.json({canvas:remote ? record.value : JSON.parse(record.value), revision:record.revision, owned, folder:owned?info.folder:null, sharedWith,
         ownerName:users.find(account=>account.id===info.owner)?.name,ownerEmail:users.find(account => account.id===info.owner)?.email || ''}, {headers});
@@ -71,8 +72,9 @@ export async function GET(req) {
       const {price, issue} = materialCost(state, id);
       return {id, name, unit, price, issue};
     });
-    const recipients = users.filter(account => account.id!==user && canUseDevelopment(account)).map(({id,email,name}) => ({id,email,name}));
-    if (remote) return Response.json({...await cloudDocumentList(user),materials,recipients},{headers});
+    const readOnly=session.developmentReadOnly;
+    const recipients = readOnly?[]:users.filter(account => account.id!==user && canUseDevelopment(account)).map(({id,email,name}) => ({id,email,name}));
+    if (remote) return Response.json({...await cloudDocumentList(user),readOnly,materials,recipients},{headers});
     const canvases = db.prepare(`SELECT c.id, a.owner=? AS owned, CASE WHEN a.owner=? THEN a.folder END AS folder, COALESCE(NULLIF(TRIM(json_extract(value, '$.title')), ''),
       (SELECT substr(trim(json_extract(block.value, '$.text')), 1, 80)
        FROM json_each(c.value, '$.blocks') AS block
@@ -80,7 +82,7 @@ export async function GET(req) {
       FROM canvases c JOIN document_access a USING(id) WHERE a.owner=? OR EXISTS(
         SELECT 1 FROM document_shares WHERE document=c.id AND recipient=?) ORDER BY c.updated_at DESC, c.id`).all(user,user,user,user);
     const folders = db.prepare('SELECT id,name FROM document_folders WHERE owner=? ORDER BY name').all(user);
-    return Response.json({canvases, materials, folders, recipients}, {headers});
+    return Response.json({canvases, materials, folders, recipients,readOnly}, {headers});
   } catch (error) { return recipeFailure(error, 'development-load'); }
   finally { db?.close(); }
 }

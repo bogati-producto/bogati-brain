@@ -106,3 +106,32 @@ test('una persona con permiso de publicar solo administra sus anuncios',()=>{
  applyAnnouncement(state,{type:'archive',id:own.id},publisher,directory,now);
  assert.equal(own.archivedAt,now);
 });
+
+test('Gestores y zonales solo publican y consultan anuncios de sus establecimientos',()=>{
+ const state=newAnnouncements();
+ for(const storeRole of ['manager','zonal']){
+  const account={userId:storeRole,storeRole,storeIds:['colon'],convenios:'operations'};
+  for(const invalid of [{audience:'all'},{pdvIds:['sur']},{pdvIds:['sur','colon']}]){
+   assert.throws(()=>applyAnnouncement(state,{...publication,...invalid},account,directory,now),{status:403});
+  }
+  applyAnnouncement(state,publication,account,directory,now);
+  assert.equal(announcementView(state,account,[colon,sur],directory,now,true).items.length,1);
+  assert.equal(announcementView(state,{...account,storeIds:['sur']},[],directory,now).items.length,0);
+ }
+ assert.equal(announcementView(state,colon,[],directory,now).items.length,2);
+ assert.equal(announcementView(state,sur,[],directory,now).items.length,0);
+});
+
+test('Los resultados son independientes de la publicación y respetan la audiencia',()=>{
+ const state=newAnnouncements();
+ const publisher={userId:'p',announcementRole:'publisher',announcementResults:false};
+ const reader={userId:'r',announcementResults:true,role:'viewer'};
+ applyAnnouncement(state,{...publication,audience:'all'},publisher,directory,now);
+ applyAnnouncement(state,publication,admin,directory,now);
+ const results=u=>announcementView(state,u,[colon,sur],directory,now,true);
+ assert.equal(results(publisher).items[0].recipients,undefined);
+ assert.equal(results(reader).items.length,1);
+ assert.equal(results(reader).items[0].recipients.length,2);
+ assert.throws(()=>applyAnnouncement(state,publication,reader,directory,now),{status:403});
+ assert.equal(results({...colon,announcementResults:true}).canReadResults,false);
+});

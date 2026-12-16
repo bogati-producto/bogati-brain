@@ -6,7 +6,7 @@ import {RecipeError,recipeBody,recipeFailure} from '../../../../lib/recipe-error
 import {cloudEnabled,supabaseRows} from '../../../../lib/recipe-cloud.mjs';
 import {convenioIdentity,conveniosEnabled,currentPdvDirectory} from '../../../../lib/convenio-directory.mjs';
 import {announcementView,applyAnnouncement,newAnnouncements} from '../../../../lib/announcements.mjs';
-import {canPublishAnnouncements} from '../../../../lib/announcement-access.mjs';
+import {canReadResults,canPublishAnnouncements} from '../../../../lib/announcement-access.mjs';
 
 export const runtime='nodejs';
 
@@ -28,17 +28,17 @@ async function handle(request){
   const forAnnouncements=user=>user.convenios==='pdv'?user:{...user,...convenioIdentity(user)};
   const session=forAnnouncements(account);
   const manage=new URL(request.url).searchParams.get('manage')==='1';
-  const admin=canPublishAnnouncements(session);
+  const admin=canPublishAnnouncements(session)||canReadResults(session);
   if(manage&&!admin)throw new RecipeError('Tu cuenta no puede gestionar anuncios.',403);
   const writing=request.method==='POST';
   if(writing&&!sameOrigin(request))throw new RecipeError('Origen no autorizado.',403);
   if(writing&&!session.userId)throw new RecipeError('Usa tu cuenta personal para confirmar la recepción.',403);
   const action=writing?await recipeBody(request,16000):null;
-  const directory=admin&&(manage||action?.audience==='pdv')&&conveniosEnabled()?await currentPdvDirectory():[];
+  const directory=admin&&(manage||action?.audience==='pdv')&&conveniosEnabled()?(await currentPdvDirectory()).filter(p=>!session.storeRole||session.storeIds.includes(p.id)):[];
   const users=admin&&manage?(access.users||[]).map(forAnnouncements):[];
   const now=new Date().toISOString();
   const view=value=>Response.json({...announcementView(value,session,users,directory,now,manage),
-   canReceive:Boolean(session.userId),...(admin&&manage?{directory}:{})},{headers:{'Cache-Control':'no-store'}});
+   canReceive:Boolean(session.userId),...(admin&&manage?{directory,restricted:Boolean(session.storeRole)}:{})},{headers:{'Cache-Control':'no-store'}});
   if(cloudEnabled()){
    for(let attempt=0;attempt<3;attempt++){
     const [record]=await supabaseRows('announcements_store','id=eq.announcements&select=revision,value');

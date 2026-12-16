@@ -35,7 +35,7 @@ export default function LoginForm({ onLogin }) {
         <header>
           <span className="login-panel-icon"><LockKeyhole size={23} aria-hidden="true"/></span>
           <h2 id="login-form-title">Ingresa a Bogati Brain</h2>
-          <p>Usa el correo y la clave de tu cuenta.</p>
+          <p>Si eres un PDV, ingresa con el correo y la contraseña del local.</p>
         </header>
         <form onSubmit={handleSubmit}>
           <label htmlFor="access-email">Correo electrónico</label><div className="login-input-wrap"><input id="access-email" type="email" value={email} onChange={e=>setEmail(e.target.value)} maxLength={254} autoComplete="username" required/></div>

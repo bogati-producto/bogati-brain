@@ -431,7 +431,7 @@ export function expiredStaffOffers(records,directory,now=new Date(),onlyPdvId){
   return (separate?version.details.benefits:[version.details]).flatMap(terms=>{
    const availability=offerAvailability(terms,now);
    if(availability.status!=='expired')return [];
-   const validConfirmations=version.confirmations.filter(({pdvId,at})=>(!onlyPdvId||pdvId===onlyPdvId)&&terms.pdvIds.includes(pdvId)&&offerAvailability(terms,new Date(at)).status!=='expired');
+   const validConfirmations=version.confirmations.filter(({pdvId,at})=>(onlyPdvId instanceof Set?onlyPdvId.has(pdvId):!onlyPdvId||pdvId===onlyPdvId)&&terms.pdvIds.includes(pdvId)&&offerAvailability(terms,new Date(at)).status!=='expired');
    if(validConfirmations.length===0)return [];
    const pdvs=validConfirmations.map(({pdvId})=>({id:pdvId,name:names.get(pdvId)||pdvId.replaceAll('-',' ').toUpperCase()}));
    pdvs.sort((a,b)=>a.name.localeCompare(b.name,'es'));

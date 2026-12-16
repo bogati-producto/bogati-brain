@@ -54,6 +54,7 @@ export async function currentPdvDirectory(){
 export function convenioIdentity(account){
  if(!account||!conveniosEnabled())return {convenios:'none',pdvId:null};
  if(account.email===master&&account.role==='admin')return {convenios:'coordinator',pdvId:null};
+ if(account.storeRole)return {convenios:'operations',pdvId:null};
  if(account.convenios==='author')return {convenios:'author',pdvId:null};
  if(account.convenios==='pdv'&&account.role==='viewer'&&account.pdvId)return {convenios:'pdv',pdvId:account.pdvId};
  return {convenios:'none',pdvId:null};

@@ -34,7 +34,7 @@ export function recipeSession(req,c=accessConfig()){
   if(!s.userId)return c.users?.length?null:s;
   const user=c.users?.find(u=>u.id===s.userId);
   if(!user||user.role!==s.role||user.credentialVersion!==s.credentialVersion)return null;
-  return {...s,name:accountName(user),actor:user.email,email:user.email,canChangePassword:user.canChangePassword===true,horeca:horecaPermission(user.horeca),convenios:user.convenios,pdvId:user.pdvId,development:canUseDevelopment(user),announcementRole:announcementRole(user),...(crmRole(user)!=='none'?{crmRole:crmRole(user),crmCampaigns:crmCampaigns(user)}:{})};
+  return {...s,name:accountName(user),actor:user.email,email:user.email,canChangePassword:user.canChangePassword===true,horeca:horecaPermission(user.horeca),convenios:user.convenios,storeRole:user.storeRole,storeIds:user.storeIds,pdvId:user.pdvId,development:canUseDevelopment(user),developmentReadOnly:user.developmentReadOnly===true&&user.email!=='producto@bogati.ec',announcementResults:user.announcementResults,announcementRole:announcementRole(user),...(crmRole(user)!=='none'?{crmRole:crmRole(user),crmCampaigns:crmCampaigns(user)}:{})};
  }catch{return null;}
 }
 export const recipeEditor=(req,c=accessConfig())=>{const s=recipeSession(req,c);return s?.role==='admin'?(s.name ? s.name+' · '+s.email : s.actor):null;};
