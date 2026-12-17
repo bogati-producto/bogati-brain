@@ -158,3 +158,25 @@ test('Supabase vuelve a validar la disponibilidad tras conflicto de revisión',a
  await assert.rejects(call('start',{age:25,store:stores[0].id},secret),/pausa/);
  assert.equal(state.entries.length,0);
 });
+
+test('Formularios permite activación propia y aísla las campañas por responsable',t=>{
+ const dir=mkdtempSync(join(tmpdir(),'roles-'));
+ t.after(()=>rmSync(dir,{recursive:true,force:true}));
+ const call=(action,user,args={})=>runSurvey(join(dir,'db'),{action,...args},'',user,Date.now(),pdvDirectory);
+ const master={userId:'m',surveyRole:'admin'},editor={userId:'a',name:'Ana',surveyRole:'editor',eligible:['s']},other={userId:'b',surveyRole:'editor'};
+ const config=call('dashboard',master).config;
+ const c={...config,ages:false,title:'Prueba',items:[{id:'q',type:'text',text:'Prueba',required:true}],stores:[config.stores[0]],goal:12};
+ const {uid}=call('save',editor,{create:true,config:c});
+ call('team',editor,{uid,name:'Prueba',ids:[c.stores[0].id],code:'0000000001',pin:'123456'});
+ call('campaign',editor,{uid,active:true});
+ assert.equal(call('dashboard',master,{uid}).active,true);
+ assert.equal(call('list',editor).list[0].ownerName,'Ana');
+ assert.equal(call('list',other).list.length,0);
+ for(const action of ['campaign','dashboard','copy','save','team'])assert.throws(()=>call(action,other,{uid,config:c,version:1}),/acceso|permiso|autorizado/i);
+ call('supervise',editor,{uid,id:'s'});
+ const sup={userId:'s',surveyRole:'supervisor'};
+ assert.equal(call('dashboard',sup,{uid}).admin,false);
+ assert.throws(()=>call('campaign',sup,{uid,active:false}));
+ assert.throws(()=>call('dashboard',{...sup,surveyRole:'none'},{uid}));
+ assert.throws(()=>call('save',sup,{create:true,config:c}));
+});

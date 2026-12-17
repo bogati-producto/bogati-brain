@@ -27,15 +27,20 @@ const fresh=()=>({key:randomBytes(32).toString('hex'),team:[],sessions:{},entrie
 function applySurvey(body,token,account,now,{write,all,get,directory:directorySource}){
  const {action}=body;
  const uid=body.uid??'testeo';
- const admin=account.role==='admin'&&account.email==='producto@bogati.ec';
- const allowed=v=>admin||Boolean(account.convenios!=='pdv'&&account.userId&&v.supervisors.includes(account.userId));
+ const staff=Boolean(account.userId&&account.convenios!=='pdv');
+ const globalAdmin=(account.role==='admin'&&account.email==='producto@bogati.ec')||(staff&&account.surveyRole==='admin');
+ const editor=staff&&account.surveyRole==='editor';
+ const canCreate=globalAdmin||editor;
+ const manages=v=>globalAdmin||(editor&&v.ownerId===account.userId);
+ const supervises=v=>staff&&[undefined,'supervisor','editor'].includes(account.surveyRole)&&v.supervisors.includes(account.userId);
+ const allowed=v=>manages(v)||supervises(v);
  if(action==='permission'||action==='list'){
   const list=all().map(row=>{
    const v=JSON.parse(row.data),c=v.config||initialStudy;
    if(!allowed(v))return null;
-   return {uid:row.uid,title:c.title,goal:c.goal,total:v.total??v.entries.filter(e=>e.end&&!e.cancelled).length,count:c.stores.length,status:v.status||(v.active?'Activa':'En pausa'),start:c.start,end:c.end};
+   return {canManage:manages(v),ownerName:v.ownerName||"Coordinación de Producto",uid:row.uid,title:c.title,goal:c.goal,total:v.total??v.entries.filter(e=>e.end&&!e.cancelled).length,count:c.stores.length,status:v.status||(v.active?'Activa':'En pausa'),start:c.start,end:c.end};
   }).filter(Boolean);
-  return action==='permission'?{allowed:admin||!!list.length}:{admin,list};
+  return action==='permission'?{allowed:canCreate||!!list.length||staff&&account.surveyRole==="supervisor"}:{admin:canCreate,list};
  }
  const record=get(uid);
  check(record,'Campaña no disponible.',404);
@@ -45,7 +50,8 @@ function applySurvey(body,token,account,now,{write,all,get,directory:directorySo
  const quotas=config.ages?config.quotas:Object.fromEntries(stores.map(p=>[p.city,[config.goal]]));
  s.external??=[];
  s.rights??={};
- const internal=Boolean(account.userId&&s.supervisors.includes(account.userId)&&account.convenios!=='pdv');
+ const admin=manages(s);
+ const internal=supervises(s);
  const grants=s.rights[account.userId]||{read:true};
  const read=admin||internal&&grants.read===true;
  const canExport=admin||read&&grants.download===true;
@@ -73,14 +79,14 @@ function applySurvey(body,token,account,now,{write,all,get,directory:directorySo
    })};
  }
  if(action==='save'||action==='copy'){
-  check(admin);
+  check(action==='save'&&body.create===true?canCreate:admin);
   if(action==='copy'&&body.title!==undefined)check(typeof body.title==='string'&&body.title.trim(),'Escribe el nombre de la copia.',400);
   const c=action==='copy'?{...config,title:body.title?.trim()??(config.title+' · Copia'),start:'',end:''}:body.config;
   check(c&&typeof c.title==='string'&&c.title.trim()&&Array.isArray(c.stores)&&Array.isArray(c.items)&&new Set(c.items.map(q=>q.id)).size===c.items.length&&c.items.every(q=>/^[a-z0-9-]+$/i.test(q.id)&&!Object.hasOwn(Object.prototype,q.id)),'Revisa el nombre y las preguntas.',400);
   const directory=directorySource();
   check(new Set(c.stores.map(p=>p.id)).size===c.stores.length&&c.stores.every(p=>directory.some(x=>x.id===p.id&&x.city===p.city)),'Revisa los establecimientos.',400);
-  if(body.create||action==='copy'){
-   const id=randomUUID();write(id,{...fresh(),config:c,status:'Borrador',version:1});return {uid:id};
+  if(body.create===true||action==='copy'){
+   const id=randomUUID();write(id,{...fresh(),ownerId:account.userId,ownerName:account.name||account.email,createdAt:now,config:c,status:'Borrador',version:1});return {uid:id};
   }
   check(!s.active&&!s.entries.some(e=>e.end||active(e)),'Pausa la campaña o duplica si ya tiene entrevistas.',409);
   check(body.version===(s.version||0),'Hay cambios recientes. Actualiza antes de editar.',409);
@@ -223,7 +229,7 @@ export async function cloudSurvey(body,token,account,directory,request=supabaseR
   if(!pending)return result;
   const {id,value}=pending;
   const {title,goal,start,end,stores}=value.config||initialStudy;
-  const summary={config:{title,goal,start,end,stores:stores.map(()=>null)},supervisors:value.supervisors,
+  const summary={ownerId:value.ownerId,ownerName:value.ownerName,config:{title,goal,start,end,stores:stores.map(()=>null)},supervisors:value.supervisors,
    active:value.active,status:value.status,total:value.entries.filter(e=>e.end&&!e.cancelled).length};
   const create=id!==uid;
   const updated=await request(table,(create?'':'uid=eq.'+uid+'&revision=eq.'+row.revision+'&')+'select=uid',{

@@ -17,8 +17,8 @@ export async function POST(req){
    const access=await currentAccess();
    account=recipeSession(req,access);
    if(!account)throw new RecipeError('Ingresa en Brain.',401);
-   options=access.users.filter(u=>u.convenios!=='pdv'&&u.id!==account.userId).map(u=>({id:u.id,name:u.name||u.email}));
-   account={...account,eligible:options.map(p=>p.id)};
+   options=access.users.filter(u=>u.convenios!=='pdv'&&u.id!==account.userId&&['supervisor','editor'].includes(u.surveyRole)).map(u=>({id:u.id,name:u.name||u.email}));
+   account={...account,surveyRole:access.users.find(u=>u.id===account.userId)?.surveyRole,eligible:options.map(p=>p.id)};
   }
   const token=req.cookies.get(body.monitor===true?'monitor':'study')?.value||'';
   let places;
@@ -29,7 +29,8 @@ export async function POST(req){
    const {surveyCsv}=await import('@/lib/survey-export.mjs');
    return new Response(surveyCsv(data,await directory()),{headers:{'Content-Type':'text/csv; charset=utf-8','Cache-Control':'no-store','Content-Disposition':'attachment; filename="Encuestas-Bogati.csv"'}});
   }
-  if(data.admin&&body.action==='dashboard'){data.options=options;data.directory=await directory();}
+  if(data.admin&&body.action==='list')data.directory=await directory();
+  if(data.admin&&body.action==='dashboard'){data.options=[...options,...data.supervisors.filter(id=>!options.some(o=>o.id===id)).map(id=>({id,name:'Cuenta sin rol asignable · quitar asignación'}))];data.directory=await directory();}
   if(data.stores){
    const list=await directory();
    for(const p of data.stores)p.name=list.find(x=>x.id===p.id)?.name||p.id;

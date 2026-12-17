@@ -1,4 +1,5 @@
 "use client";
+import {surveyRoles} from '../../lib/survey-access.mjs';
 
 import {useEffect,useId,useRef,useState} from 'react';
 import {Store,ArrowLeft,Check,Eye,EyeOff,History,KeyRound,MapPin,Pencil,Search,ShieldCheck,UserPlus,UserRound} from 'lucide-react';
@@ -174,6 +175,7 @@ export default function AccessSettings({onLogout,onUsersChange}){
   let body;
   try{body=formValues(event);}catch(error){setError(error.message);return;}
   const action=panel.action;
+  if(body.surveyRole==='legacy')delete body.surveyRole;
   if(managesExports&&action!=='resetUserPassword'){
    if(cargo&&!ids.length){setError('Selecciona al menos un PDV.');return;}
    if(cargo||panel.user?.storeRole)Object.assign(body,{storeRole:cargo,storeIds:ids});
@@ -234,6 +236,10 @@ export default function AccessSettings({onLogout,onUsersChange}){
          {role==='admin'&&<p className="access-help">Edición también permite administrar cuentas en Acceso.</p>}
          {managesExports&&!isStore&&<label>Desarrollo de Producto<select name="documents" defaultValue={user?.developmentReadOnly?'view':user?.development?'edit':'none'}>
           <option value="none">Sin acceso</option><option value="view">Ver documentos propios y compartidos</option><option value="edit">Crear y editar documentos propios</option></select></label>}
+         {managesExports&&!isStore&&(user?.email==='producto@bogati.ec'?<p>Formularios · Administrador</p>:<label>Formularios<select name="surveyRole" defaultValue={user?.surveyRole||(user?.id?'legacy':'none')}>
+          {user?.id&&!user.surveyRole&&<option value="legacy">Solo asignaciones anteriores</option>}
+          {Object.entries(surveyRoles).map(([key,label])=><option key={key} value={key}>{label}</option>)}
+         </select></label>)}
          {managesExports&&<label className="access-checkbox"><input type="checkbox" name="canExportRecipes" defaultChecked={user?.canExportRecipes===true}/>Exportar recetas a Excel con costos</label>}
         </section>
         <section><h3>Horeca</h3>

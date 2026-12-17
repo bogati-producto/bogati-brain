@@ -42,7 +42,7 @@ export default function SurveyAdmin(){
  useEffect(()=>{let active=true;send('list').then(v=>{if(active)showHome(v)}).catch(e=>{if(active)warn(e.message)});return()=>{active=false}},[]);
  const error=err&&<p role="alert">{err}</p>;
  const create=async()=>{
-  try{const {directory}=await send('dashboard',{uid:'testeo'});
+  try{const {directory}=home;
    editConfig({directory,create:true,initial:{title:'',goal:100,minutes:15,ages:false,stores:[],quotas:{},items:[]}});
   }catch(e){warn(e.message)}
  };
@@ -56,7 +56,7 @@ export default function SurveyAdmin(){
   <div className="summary">{[['Activas',active.length],['Entrevistas completas',list.reduce((n,x)=>n+x.total,0)],['Borradores',list.filter(x=>x.status==='Borrador').length]].map(([label,n])=><div key={label}><small>{label}</small><h1>{n}</h1></div>)}</div>
   <input placeholder="Buscar una campaña" value={filter} onChange={e=>search(e.target.value)}/>
   {list.filter(x=>x.title.toLowerCase().includes(filter.toLowerCase())).sort((a,b)=>order.indexOf(a.status)-order.indexOf(b.status)).map(x=><div className="study-row" key={x.uid}><button className="campaign" onClick={()=>load('dashboard',{uid:x.uid},'Avance')}>
-  <ClipboardList size={26}/><div><strong>{x.title}</strong><br/><small>{x.status} · {x.count} PDV</small></div><div>{x.total} de {x.goal} entrevistas<progress value={x.total} max={x.goal||1}/></div><ChevronRight size={20}/></button>{home.admin&&<Duplicate uid={x.uid} title={x.title} busy={busy} load={load}/>}</div>)}</div>
+  <ClipboardList size={26}/><div><strong>{x.title}</strong><br/><small>{x.status} · {x.count} PDV · {x.ownerName}</small></div><div>{x.total} de {x.goal} entrevistas<progress value={x.total} max={x.goal||1}/></div><ChevronRight size={20}/></button>{x.canManage&&<Duplicate uid={x.uid} title={x.title} busy={busy} load={load}/>}</div>)}</div>
  }
  const {title,goal,items}=d.config;
  const problems=issues(d.config);
@@ -109,7 +109,7 @@ export default function SurveyAdmin(){
  <label>Correo electrónico<input type="email" required name="email"/></label><label>PIN de seis dígitos<input type="password" name="pin" pattern="[0-9]{6}" required autoComplete="new-password"/></label>
  <button className="go" disabled={busy}>Guardar acceso externo</button></form>
  {d.external.map(email=><nav key={email}>{email}<button disabled={busy} onClick={()=>load('external',{email,remove:true})}>Revocar acceso</button></nav>)}</article>
- <article><h2>Supervisores internos</h2><p>Asigna una cuenta para ver el avance. Puedes autorizar otras acciones por campaña.</p>{d.options.map(o=>{
+ <article><h2>Supervisores internos</h2><p>Asigna una cuenta con permiso de Supervisor o Editor en Configuración → Acceso → Producto → Formularios. Puedes autorizar otras acciones por campaña.</p>{d.options.map(o=>{
  const assigned=d.supervisors.includes(o.id);
  const rights=d.rights[o.id]||{read:true};
  return <div key={o.id}><label><input type="checkbox" disabled={busy} checked={assigned} onChange={()=>load('supervise',{id:o.id})}/> <strong>{o.name}</strong></label>

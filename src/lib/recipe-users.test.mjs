@@ -29,6 +29,11 @@ test('Producto puede delegar Anuncios sin dar edición de Producto',()=>{
  const signed=user=>request('/api/recipes/access',{cookie:'recipe_session='+issueRecipeSession({...state,user,role:user.role},user.email)});
  const update={action:'updateUser',id:target.id,phone:'',role:'viewer',canChangePassword:false,announcementRole:'publisher'};
  assert.throws(()=>changeRecipeUsers(state,update,signed(editor)),{status:403});
+ const forms={...update,surveyRole:'editor'};
+ delete forms.announcementRole;
+ assert.throws(()=>changeRecipeUsers(state,forms,signed(editor)),{status:403});
+ assert.equal(changeRecipeUsers(state,forms,signed(master)).users[2].surveyRole,'editor');
+ assert.throws(()=>changeRecipeUsers(state,{...forms,surveyRole:'invalid'},signed(master)),{status:400});
  const updated=changeRecipeUsers(state,update,signed(master));
  assert.equal(updated.users[2].role,'viewer');
  assert.equal(updated.users[2].announcementRole,'publisher');

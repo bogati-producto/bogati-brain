@@ -1,3 +1,4 @@
+import {surveyRoles} from './survey-access.mjs';
 import {randomUUID} from 'node:crypto';
 import {accountName,horecaPermission,matchesPassword,passwordRecord,recipeSession} from './recipe-auth.mjs';
 import {RecipeError} from './recipe-errors.mjs';
@@ -19,7 +20,7 @@ export function publicUsers(access){
  return (access.users||[]).map(user=>{
   const {id,email,phone,role,canChangePassword,horeca}=user;
   const convenio=convenioIdentity(user);
-  return {id,email,...(user.developmentReadOnly?{developmentReadOnly:true}:{}),...(user.announcementResults!==undefined?{announcementResults:user.announcementResults}:{}),...(user.storeRole?{storeRole:user.storeRole,storeIds:user.storeIds}:{}),name:accountName(user),lastLoginAt:user.lastLoginAt||null,createdAt:user.createdAt||null,phone,role,canChangePassword,announcementRole:announcementRole(user),...(canUseDevelopment(user)?{development:true}:{}),...(crmRole(user)!=='none'?{crmRole:crmRole(user),crmCampaigns:crmCampaigns(user)}:{}),canExportRecipes:user.canExportRecipes===true,horeca:horecaPermission(horeca),...(conveniosEnabled()&&convenio.convenios!=='none'?convenio:{})};
+  return {id,email,...(user.surveyRole?{surveyRole:user.surveyRole}:{}),...(user.developmentReadOnly?{developmentReadOnly:true}:{}),...(user.announcementResults!==undefined?{announcementResults:user.announcementResults}:{}),...(user.storeRole?{storeRole:user.storeRole,storeIds:user.storeIds}:{}),name:accountName(user),lastLoginAt:user.lastLoginAt||null,createdAt:user.createdAt||null,phone,role,canChangePassword,announcementRole:announcementRole(user),...(canUseDevelopment(user)?{development:true}:{}),...(crmRole(user)!=='none'?{crmRole:crmRole(user),crmCampaigns:crmCampaigns(user)}:{}),canExportRecipes:user.canExportRecipes===true,horeca:horecaPermission(horeca),...(conveniosEnabled()&&convenio.convenios!=='none'?convenio:{})};
  });
 }
 
@@ -57,6 +58,11 @@ export function changeRecipeUsers(access,body,request,directory){
  }
  const assignment=body.storeRole===undefined?{}:{storeRole:body.storeRole,storeIds:body.storeRole?[...new Set(body.storeIds)]:[]};
  const announcementPermission={};
+ if(body.surveyRole!==undefined){
+  assert(managesRecipeExports(session),'Solo Coordinación de Producto asigna permisos de Formularios.',403);
+  assert(typeof body.surveyRole==='string'&&Object.hasOwn(surveyRoles,body.surveyRole),'Permiso de Formularios inválido.');
+  announcementPermission.surveyRole=body.surveyRole;
+ }
  for(const key of ['developmentReadOnly','announcementResults']){
   if(body[key]===undefined)continue;
   assert(managesRecipeExports(session),'Solo Producto administra este permiso.',403);
@@ -65,7 +71,7 @@ export function changeRecipeUsers(access,body,request,directory){
  }
  if(body.convenios==='pdv'){
   assert(!target?.storeRole||body.storeRole==='','Revisa el tipo de cuenta.');
-  Object.assign(announcementPermission,{crmRole:'none',crmCampaigns:false,development:false,developmentReadOnly:false,announcementResults:false});
+  Object.assign(announcementPermission,{surveyRole:"none",crmRole:'none',crmCampaigns:false,development:false,developmentReadOnly:false,announcementResults:false});
  }
  if(body.announcementRole!==undefined){
   assert(managesRecipeExports(session),'Solo Coordinación de Producto asigna permisos de Anuncios.',403);
