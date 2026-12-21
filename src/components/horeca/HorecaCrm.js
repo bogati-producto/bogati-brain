@@ -1,12 +1,19 @@
 'use client';
 
 import {useEffect,useRef,useState} from 'react';
-import {ArrowLeft,Bell,Check,ChevronRight,Clock3,FileText,Plus,RefreshCw,Search} from 'lucide-react';
-import {crmStages} from '../../lib/horeca-crm.mjs';
+import {ArrowLeft,Bell,MessageCircle,Check,ChevronRight,Clock3,FileText,Plus,RefreshCw,Search} from 'lucide-react';
+import {crmStages,crmWhatsappUrl} from '../../lib/horeca-crm.mjs';
 import CrmForms from './CrmForms';
 import CrmQuotePreview from './CrmQuotePreview';
 import {crmDate,crmLocalDate,crmMoney,crmRequest} from './crm-client';
 import './crm.css';
+
+function ContactPhone({phone}){
+  const url=crmWhatsappUrl(phone);
+  return url?<a href={url} target="_blank" rel="noopener noreferrer" title="Abrir en WhatsApp" aria-label={'Abrir WhatsApp con '+phone} style={{color:'#09734d',display:'inline-flex',alignItems:'center',gap:5}}>
+    <MessageCircle size={15} aria-hidden="true"/>{phone}
+  </a>:phone||'—';
+}
 
 const sections=['Contactos','Negociaciones','Tareas','Campañas'];
 const normalize=value=>value.toLowerCase().normalize('NFD').replace(/\p{Diacritic}/gu,'');
@@ -156,7 +163,7 @@ export default function HorecaCrm({focusTask,focusContact,focusCampaign}) {
     {data&&!contact&&activeTab==='Contactos'&&<>
       <div className="crm-toolbar"><label><Search size={16}/><input aria-label="Buscar contactos" placeholder="Buscar por nombre, empresa, correo o celular" value={query} onChange={event=>setQuery(event.target.value)}/></label><select aria-label="Cartera" value={scope} onChange={event=>setScope(event.target.value)}><option value="all">Contactos visibles</option><option value="mine">Mi cartera</option><option value="shared">Compartidos conmigo</option></select><button className="crm-primary" onClick={()=>edit({type:'contact'})}><Plus size={16}/> Nuevo contacto</button></div>
       <div className="crm-table"><table><thead><tr>{['Contacto','Empresa','Ciudad','Responsable','Negociaciones'].map(name=><th key={name}>{name}</th>)}</tr></thead><tbody>
-        {filteredContacts.map(row=><tr key={row.id}><td><button className="crm-link" onClick={()=>setContact(row.id)}>{row.name}</button><small>{row.duplicate?'Posible duplicado':row.email||row.phone}</small></td><td>{row.company}</td><td>{row.city}</td><td>{userName(row.owner)}{row.shared.length>0&&<small>+{row.shared.length} compartido(s)</small>}</td><td>{data.deals.filter(item=>item.contactId===row.id).length}</td></tr>)}
+        {filteredContacts.map(row=><tr key={row.id}><td><button className="crm-link" onClick={()=>setContact(row.id)}>{row.name}</button><small>{row.duplicate?'Posible duplicado':row.email}</small>{row.phone&&<small><ContactPhone phone={row.phone}/></small>}</td><td>{row.company}</td><td>{row.city}</td><td>{userName(row.owner)}{row.shared.length>0&&<small>+{row.shared.length} compartido(s)</small>}</td><td>{data.deals.filter(item=>item.contactId===row.id).length}</td></tr>)}
       </tbody></table>{!filteredContacts.length&&<div className="crm-empty">{data.contacts.length?"No encontramos contactos.":"Agrega el primer contacto de Horeca."} {data.contacts.length>0&&<button className="crm-link" onClick={()=>{setScope("all");setQuery("");}}>Limpiar filtros</button>}</div>}</div>
     </>}
     {data&&!contact&&activeTab==='Negociaciones'&&<><div className="crm-toolbar"><h2>Negociaciones por etapa</h2><button className="crm-primary" disabled={!data.contacts.length} onClick={()=>edit({type:'deal'})}><Plus size={16}/> Nueva negociación</button></div><div className="crm-toolbar"><label><Search size={16}/><input aria-label="Buscar negociaciones" placeholder="Buscar por cliente o negociación" value={query} onChange={event=>setQuery(event.target.value)}/></label><select aria-label="Responsable" value={ownerFilter} onChange={event=>setOwnerFilter(event.target.value)}><option value="">Todos los responsables</option>{data.users.filter(user=>data.contacts.some(row=>row.owner===user.id)).map(user=><option key={user.id} value={user.id}>{user.name||user.email}</option>)}</select></div>
@@ -195,7 +202,7 @@ export default function HorecaCrm({focusTask,focusContact,focusCampaign}) {
       <div className="crm-contact-grid">
         <section className="crm-contact-panel crm-contact-profile" aria-label="Datos del contacto">
           <header><small>{contact.company||'Contacto Horeca'}</small><h2>{contact.name}</h2><button onClick={()=>edit({type:'contact',item:contact})}>Editar contacto</button></header>
-          <dl>{field('Responsable',userName(contact.owner))}{contact.shared.length>0&&field('Compartido con',contact.shared.map(userName).join(', '))}{field('Correo',contact.email)}{field('Celular',contact.phone)}{field('Ciudad',contact.city)}{field('Tipo de negocio',contact.businessType)}{field('Interés',contact.interest)}{field('Fuente',contact.source)}</dl>
+          <dl>{field('Responsable',userName(contact.owner))}{contact.shared.length>0&&field('Compartido con',contact.shared.map(userName).join(', '))}{field('Correo',contact.email)}{field('Celular',<ContactPhone phone={contact.phone}/>)}{field('Ciudad',contact.city)}{field('Tipo de negocio',contact.businessType)}{field('Interés',contact.interest)}{field('Fuente',contact.source)}</dl>
           {(contact.canManage||contact.duplicate)&&<details className="crm-contact-actions"><summary>Administrar contacto</summary><div className="crm-row-actions">
             {contact.canManage&&<><button onClick={()=>edit({type:'share',contact})}>Compartir</button><button onClick={()=>edit({type:'transfer',contact})}>Transferir</button><button disabled={contactDeals.length>0} onClick={()=>edit({type:'deleteContact',contact})}>Eliminar contacto</button></>}
             {contact.duplicate&&<button onClick={()=>edit({type:'merge',contact})}>Fusionar duplicado · {contact.duplicate.createdBy}</button>}

@@ -98,6 +98,13 @@ test('Production Horeca shares the live store and checks the signed account perm
   assert.equal(saved.status,200);
   assert.equal((await saved.json()).revision,config.revision+1);
   assert.equal(fetchMock.mock.callCount(),9);
+  for(const asset of ['pdf.mjs','pdf-lib.mjs','bogati-logo.png']){
+   assert.equal((await request(integratedGet,'GET',asset)).status,401);
+   const response=await request(integratedGet,'GET',asset,basic);
+   assert.equal(response.status,200);
+   assert.ok((await response.arrayBuffer()).byteLength>1000);
+  }
+  assert.equal(fetchMock.mock.callCount(),15);
  }finally{
   for(const [key,value] of Object.entries(previous)){
    if(value===undefined)delete process.env[key];

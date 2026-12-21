@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import {applyCrm,crmAlerts,crmView,newCrm} from './horeca-crm.mjs';
+import {crmWhatsappUrl,applyCrm,crmAlerts,crmView,newCrm} from './horeca-crm.mjs';
 import {crmRole} from './horeca-crm-access.mjs';
 import {issueRecipeSession} from './recipe-auth.mjs';
 import {GET as getCrm, POST as postCrm} from '../app/api/recipes/horeca-crm/route.js';
@@ -275,4 +275,12 @@ test('five Horeca sales journeys through the request handlers',async t=>{
     await move(dealId,id,'Perdido',{lostReason:'Canceló el pedido'});
     assert.equal(await stage(dealId),'Perdido');
   });
+});
+
+test('WhatsApp abre celulares ecuatorianos e internacionales sin enviar mensajes',()=>{
+ for(const phone of ['099 123 4567','991234567','+593 99 123 4567','593991234567','00593991234567'])
+  assert.equal(crmWhatsappUrl(phone),'https://wa.me/593991234567');
+ assert.equal(crmWhatsappUrl('+34 612 345 678'),'https://wa.me/34612345678');
+ for(const phone of [null,'','098','+593 0991234567','0991234567 ext 5','0991234567 / 0987654321'])
+  assert.equal(crmWhatsappUrl(phone),null);
 });

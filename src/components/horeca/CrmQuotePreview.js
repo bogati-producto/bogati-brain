@@ -3,6 +3,15 @@ import {X} from 'lucide-react';
 import {crmDate,crmMoney,crmRequest} from './crm-client';
 
 export default function CrmQuotePreview({number,quoteId,dealId,onClose}) {
+  const [saving,setSaving]=useState(false);
+  async function download(){
+    setSaving(true);setError('');
+    try{
+      const [{downloadPdf},lib]=await Promise.all([import('../../../apps/cotizador-horeca/public/pdf.mjs'),import('pdf-lib')]);
+      await downloadPdf({quote:{...quote,number}},lib,'/api/recipes/horeca/');
+    }catch{setError('No se pudo descargar el PDF. Vuelve a intentarlo.')}
+    finally{setSaving(false)}
+  }
   const dialog=useRef(null);
   const [quote,setQuote]=useState(null);
   const [error,setError]=useState('');
@@ -21,7 +30,7 @@ export default function CrmQuotePreview({number,quoteId,dealId,onClose}) {
   },[dealId,quoteId]);
 
   return <dialog ref={dialog} className="crm-dialog crm-quote-dialog" aria-labelledby="crm-quote-title" onCancel={event=>{event.preventDefault();onClose();}}>
-    <header><h2 id="crm-quote-title">Cotización {number}</h2><button type="button" aria-label="Cerrar cotización" onClick={onClose}><X size={18}/></button></header>
+    <header><h2 id="crm-quote-title">Cotización {number}</h2>{quote&&<button type="button" disabled={saving} onClick={download}>{saving?'Generando…':'Descargar PDF'}</button>}<button type="button" aria-label="Cerrar cotización" onClick={onClose}><X size={18}/></button></header>
     {error&&<p role="alert" className="crm-error">{error}</p>}
     {!quote&&!error&&<p role="status">Cargando cotización…</p>}
     {quote&&<QuoteDocument quote={quote}/>}

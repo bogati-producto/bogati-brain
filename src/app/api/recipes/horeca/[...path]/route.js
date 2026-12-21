@@ -13,7 +13,7 @@ export const runtime='nodejs';
 const headers={'Cache-Control':'no-store','X-Content-Type-Options':'nosniff'};
 const assetTypes=new Map([
  ['index.html','text/html; charset=utf-8'],['bogati-logo.png','image/png'],
- ...['app.mjs','catalog.mjs','engine.mjs'].map(name=>[name,'text/javascript; charset=utf-8']),
+ ...['pdf.mjs','pdf-lib.mjs','app.mjs','catalog.mjs','engine.mjs'].map(name=>[name,'text/javascript; charset=utf-8']),
  ...['style.css','brain.css','catalog.css'].map(name=>[name,'text/css; charset=utf-8']),
 ]);
 const apiMethods=new Map([['api/state','GET'],['api/config','PUT'],['api/quotes','POST']]);
@@ -28,7 +28,7 @@ async function handle(request,{params}){
   const resource=(await params).path.join('/');
   const method=request.method;
   if(method==='GET'&&assetTypes.has(resource)){
-   const file=await readFile(path.join(process.cwd(),'apps','cotizador-horeca','public',resource));
+   const file=await readFile(resource==='pdf-lib.mjs'?path.join(process.cwd(),'node_modules/pdf-lib/dist/pdf-lib.esm.min.js'):path.join(process.cwd(),'apps','cotizador-horeca','public',resource));
    return new Response(file,{headers:{...headers,'Content-Type':assetTypes.get(resource)}});
   }
   if(apiMethods.get(resource)!==method)throw new RecipeError('Ruta de Horeca no encontrada.',404);

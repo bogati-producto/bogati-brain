@@ -23,6 +23,17 @@ const phoneKey = value => {
   if (/^9\d{8}$/.test(digits)) return `593${digits}`;
   return digits;
 };
+export function crmWhatsappUrl(phone){
+  const raw=String(phone??'').trim();
+  if(!/^\+?[\d\s().-]+$/.test(raw))return null;
+  const digits=raw.replace(/\D/g,'');
+  const international=raw.startsWith('+')||digits.startsWith('00');
+  const number=international?digits.replace(/^00/,''):phoneKey(raw);
+  if(number.startsWith('593')){
+    if(!/^593(9\d{8}|[2-7]\d{7})$/.test(number))return null;
+  }else if(!international||!/^[1-9]\d{7,14}$/.test(number))return null;
+  return 'https://wa.me/'+number;
+}
 const byId = (rows,id) => rows.find(row=>row.id===id);
 const people = contact => [contact.owner,...contact.shared];
 const canWork = (contact,actor) => Boolean(contact && (actor.role==='manager' || people(contact).includes(actor.id)));

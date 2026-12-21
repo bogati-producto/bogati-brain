@@ -6,3 +6,5 @@
 .horeca-tabs button { display: flex; flex: none; align-items: center; gap: 6px; padding: 7px 9px; border-radius: 7px; color: var(--muted); font-size: 12px; }
 .horeca-tabs button:hover { background: var(--surface); }
 .horeca-tabs button[aria-current] { background: var(--tint); color: var(--accent); font-weight: 600; }
+
+@media screen { .preview-toolbar { flex-wrap:wrap } .preview-toolbar > div:last-child { display:flex; flex-wrap:wrap; gap:8px; } }
