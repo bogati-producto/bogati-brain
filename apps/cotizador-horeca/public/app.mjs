@@ -356,7 +356,15 @@ document.addEventListener('change',async ev=>{const el=ev.target;try{
  
  if(el.id==='import-file'&&el.files[0]){if(el.files[0].size>500000)throw Error('El respaldo es demasiado grande.');const imported=JSON.parse(await el.files[0].text());validateConfig(imported);editable={...withPackaging(imported),revision:cfg.revision};markConfigDirty();renderConfig();toast('Respaldo cargado. Revisa y guarda los cambios.');}
  }catch(e){toast(e.message);}});
-document.addEventListener('input',ev=>{const el=ev.target;if(['seller','contact','validity'].includes(el.dataset.list)){catalogue[el.dataset.list]=el.type==='number'?Number(el.value):el.value;saveCatalog();}if(el.dataset.config||el.dataset.general){captureConfigInput(el);}if(el.dataset.item!==undefined){draft.items[Number(el.dataset.item)][el.dataset.prop]=el.dataset.prop==='qty'?Number(el.value):el.value;saveDraft();}if(el.dataset.draft&&el.type!=='checkbox'){draft[el.dataset.draft]=el.type==='number'?Number(el.value):el.value;saveDraft();}});
+document.addEventListener('input',ev=>{const el=ev.target;if(['seller','contact','validity'].includes(el.dataset.list)){catalogue[el.dataset.list]=el.type==='number'?Number(el.value):el.value;saveCatalog();
+ if(el.dataset.list==='validity'){
+  const template=document.createElement('template');
+  template.innerHTML=renderCatalog(cfg,catalogue);
+  const summary=template.content.querySelector('aside.summary');
+  if(crmEnabled)summary.querySelector('[data-action="catalog-preview"]').textContent='Asociar contacto y generar PDF';
+  $('#content aside.summary').replaceWith(summary);
+ }
+ }if(el.dataset.config||el.dataset.general){captureConfigInput(el);}if(el.dataset.item!==undefined){draft.items[Number(el.dataset.item)][el.dataset.prop]=el.dataset.prop==='qty'?Number(el.value):el.value;saveDraft();}if(el.dataset.draft&&el.type!=='checkbox'){draft[el.dataset.draft]=el.type==='number'?Number(el.value):el.value;saveDraft();}});
 document.addEventListener('click',async ev=>{const el=ev.target.closest('button');if(!el)return;try{
  if(busy){toast('Espera a que termine el guardado.');return;} if(el.dataset.tab){await selectView(el.dataset.tab);return;}
  if(el.dataset.cfgTab){cfgTab=el.dataset.cfgTab;renderConfig();}
