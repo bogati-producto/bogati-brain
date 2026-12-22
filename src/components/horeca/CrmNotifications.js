@@ -113,22 +113,25 @@ export default function CrmNotifications({email,onOpen,crm,offers,onOffer}) {
     catch { /* The task remains reachable from the CRM. */ }
   }
 
-  async function toggleSound(){
-    if(sound){localStorage.setItem(key,'off');setSound(false);return;}
-    const Audio=window.AudioContext || window.webkitAudioContext;
+  async function enableSound(){
+    const Audio=window.AudioContext||window.webkitAudioContext;
     if(!Audio)return;
-    audio.current ||= new Audio();
+    audio.current ||=new Audio();
     await audio.current.resume().catch(()=>{});
     if(beep()){localStorage.setItem(key,'on');setSound(true);}
+  }
+  async function toggleSound(){
+    if(sound){localStorage.setItem(key,'off');setSound(false);return;}
+    await enableSound();
   }
 
   const count=alerts.filter(item=>!item.read).length;
   return <div className="crm-notifications" data-sound-played={soundPlayed||undefined}>
     <button type="button" className="crm-bell" aria-label={`Notificaciones (${count})`} aria-expanded={open} onClick={()=>setOpen(value=>!value)}><Bell key={banner?.id} className={banner?"brain-ring":undefined} size={19}/>{count>0&&<b>{count}</b>}</button>
-    {open&&<section className="crm-alert-list" aria-label="Notificaciones"><header><h2>Notificaciones</h2><button aria-label="Cerrar bandeja de avisos" onClick={()=>setOpen(false)}><X size={17}/></button></header><button className="crm-quiet" aria-pressed={sound} onClick={toggleSound}><Volume2 size={15}/>{sound?'Sonido activado · Silenciar':'Sonido desactivado · Activar y probar'}</button>
-      {offers&&<PushControl publicKey={feed.key} email={email}/>}
+    <section className={open?'crm-alert-list':'brain-hidden-panel'} aria-label="Notificaciones"><header><h2>Notificaciones</h2><button aria-label="Cerrar bandeja de avisos" onClick={()=>setOpen(false)}><X size={17}/></button></header><button className="crm-quiet" aria-pressed={sound} onClick={toggleSound}><Volume2 size={15}/>{sound?'Sonido activado · Silenciar':'Sonido desactivado · Activar y probar'}</button>
+      <button className="crm-quiet" onClick={enableSound}>Probar sonido</button>{offers&&<PushControl open={open} publicKey={feed.key} email={email} onSound={enableSound}/>}
       {alerts.length?alerts.map(item=><button key={item.id} className="crm-alert-item" onClick={()=>visit(item)}><strong>{item.title}</strong><small>{item.contact} · {crmDate(item.dueAt)}{item.read?'':' · Nuevo'}</small></button>):<p>Sin notificaciones.</p>}
-    </section>}
+    </section>
     {banner&&<aside className="crm-alert-banner" role="alert"><Bell size={19}/><div><small>{banner.offerId?'Convenios y promociones':'Horeca · Recordatorio'}</small><strong>{banner.title}</strong><span>{banner.contact}</span><button onClick={()=>visit(banner)}>{banner.offerId?'Ver ficha':'Ir a la tarea'}</button></div><button aria-label="Cerrar aviso" onClick={()=>setBanner(null)}><X size={16}/></button></aside>}
   </div>;
 }

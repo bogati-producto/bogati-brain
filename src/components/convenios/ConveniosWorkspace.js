@@ -77,16 +77,19 @@ function CheckoutOverview({offer}){
 }
 
 function EditCheckoutGuide({guide,agreement,artworkUrl,busy,error,onClose,onSave}){
+ const [reason,setReason]=useState(''),[displayTitle,setDisplayTitle]=useState(guide.title);
  const [checkoutGuide,setGuide]=useState(guide.checkoutGuide);
  const [benefitNotes,setNotes]=useState(guide.benefits.map(b=>b.instructions||''));
  const [benefitEmojis,setEmojis]=useState(guide.benefits.map(b=>b.emoji||''));
  const [artwork,setArtwork]=useState(undefined);
  return <QuickDialog title="Editar guía de caja" onClose={onClose} side>
-  <form onSubmit={event=>{event.preventDefault();onSave({action:'editCheckoutGuide',version:guide.number,checkoutGuide,benefitNotes,benefitEmojis,artwork});}}>
+  <form onSubmit={event=>{event.preventDefault();onSave({action:'editCheckoutGuide',reason,displayTitle,version:guide.number,checkoutGuide,benefitNotes,benefitEmojis,artwork});}}>
    <fieldset disabled={busy} className="cv-form-fieldset cv-guide-fields">
     <p className="cv-muted">El convenio seguirá vigente. Los códigos, productos y PDV se cambian mediante una nueva versión para TI.</p>
     {error&&<p className="cv-error" role="alert">{error}</p>}
-    <label>Cómo facturar en el POS<textarea data-dialog-focus rows={5} maxLength={1600} value={checkoutGuide} onChange={event=>setGuide(event.target.value)} placeholder="Escribe un paso por línea."/></label>
+    <label>Motivo del cambio *<input data-dialog-focus required maxLength={600} value={reason} onChange={e=>setReason(e.target.value)}/></label>
+    <label>Título visible<input required maxLength={150} value={displayTitle} onChange={e=>setDisplayTitle(e.target.value)}/></label>
+    <label>Cómo facturar en el POS<textarea rows={5} maxLength={1600} value={checkoutGuide} onChange={event=>setGuide(event.target.value)} placeholder="Escribe un paso por línea."/></label>
     <div className="cv-grid">{guide.benefits.map((benefit,index)=><BenefitEmojiField key={index} label={'Emoji · '+(benefit.title||'Beneficio '+(index+1))} value={benefitEmojis[index]} onChange={emoji=>setEmojis(icons=>icons.map((value,i)=>i===index?emoji:value))}/>)}</div>
     <details className="cv-disclosure"><summary>Instrucciones por beneficio</summary>{guide.benefits.map((benefit,index)=><label key={index}>{benefit.title||'Beneficio '+(index+1)}<textarea rows={3} maxLength={1600} value={benefitNotes[index]} onChange={event=>setNotes(notes=>notes.map((note,i)=>i===index?event.target.value:note))}/></label>)}</details>
     {agreement&&<RecipePhotoField label="arte del convenio" photo={(artwork??artworkUrl)?{url:artwork??artworkUrl}:null} onChange={photo=>setArtwork(photo?.url||'')}/>}
@@ -170,12 +173,12 @@ function Email({version,directory,busy,onAction}){
 
 function ConfirmLocations({version,directory,busy,onAction}){
  const confirmed=new Set(version.confirmations.map(entry=>entry.pdvId));
- const targets=new Set(version.details.pdvIds);
- const pending=directory.filter(pdv=>targets.has(pdv.id)&&!confirmed.has(pdv.id));
+ const targets=new Set([...version.details.pdvIds,...(version.removedIds||[])]);
+ const pending=directory.filter(pdv=>targets.has(pdv.id)&&!confirmed.has(pdv.id)).map(p=>version.removedIds?.includes(p.id)?{...p,name:'Retirar · '+p.name}:p);
  const [selected,setSelected]=useState(()=>pending.map(pdv=>pdv.id)),[note,setNote]=useState('');
  const toConfirm=pending.map(pdv=>pdv.id).filter(id=>selected.includes(id));
  return <section className="cv-panel">
-  <div className="cv-panel-head"><h2>Activación en caja</h2><strong className="cv-confirmed">{confirmed.size} de {version.details.pdvIds.length} confirmados</strong></div>
+  <div className="cv-panel-head"><h2>Activación en caja</h2><strong className="cv-confirmed">{confirmed.size} de {targets.size} confirmados</strong></div>
   {pending.length===0?<p className="cv-muted">TI confirmó todos los locales de esta versión.</p>:<fieldset className="cv-form-fieldset" disabled={busy}>
    <p className="cv-muted cv-hint">Los PDV pendientes ya están seleccionados. Desmarca los locales donde TI aún debe confirmar{version.details.format===2?' algún beneficio aplicable':' la activación'}.</p>
    <Locations directory={pending} selected={toConfirm} onChange={setSelected} legend="PDV pendientes de confirmación" compact={pending.length<8}/>
@@ -227,6 +230,7 @@ function StaffDetails({record,directory,coordinator,busy,onAction}){
  const targets=directory.filter(pdv=>details.pdvIds.includes(pdv.id));
  const writable=!record.archived;
  return <>
+  <VersionChanges version={version}/>
   <SubmittedCosting version={version}/>
   {writable&&coordinator&&state==='review'&&<section className="cv-panel cv-review">
    {returning?<label>Qué debe corregir el equipo<textarea value={note} onChange={event=>setNote(event.target.value)} rows={3} maxLength={600}/></label>:<strong>Revisar versión {version.number}</strong>}
@@ -249,13 +253,57 @@ function StaffDetails({record,directory,coordinator,busy,onAction}){
   {writable&&coordinator&&['approved','sent','confirmed'].includes(state)&&<Email version={version} directory={directory} busy={busy} onAction={onAction}/>}
   {writable&&coordinator&&['sent','confirmed'].includes(state)&&<ConfirmLocations key={record.revision} version={version} directory={directory} busy={busy} onAction={onAction}/>}
   <OfferContents offer={version} directory={directory}/>
-  {writable&&['approved','sent','confirmed'].includes(state)&&<div className="cv-actions"><button type="button" className="cv-button" onClick={()=>onAction({action:'revise'})} disabled={busy}>Crear versión para cambios</button></div>}
+  {writable&&['approved','sent','confirmed'].includes(state)&&<div className="cv-actions"><button type="button" className="cv-button" onClick={()=>onAction({action:'revise'})} disabled={busy}>Solicitar modificación</button></div>}
  </>;
+}
+
+function VersionChanges({version}){
+ if(!version.effectiveAt)return null;
+ return <section className="cv-panel cv-plan">
+  <strong>Versión {version.number} · Cambio desde {displayTime.format(new Date(version.effectiveAt+':00-05:00'))}</strong>
+  <p>{version.reason}</p>
+  {version.changes?.length>0&&<div className="cv-diff">
+   <strong>Campo</strong><strong>Versión {version.number-1}</strong><strong>Versión {version.number}</strong>
+   {version.changes.map((change,i)=><div key={i}><span>{change.field}</span><span>{change.before}</span><b>{change.after}</b></div>)}
+  </div>}
+ </section>;
+}
+
+function VersionHistory({record,directory,onAction,busy}){
+ const [versions,setVersions]=useState(null),[error,warn]=useState('');
+ async function load(){
+  warn('');
+  try{
+   const res=await fetch(route+'?history='+encodeURIComponent(record.id),{cache:'no-store'});
+   if(!res.ok)throw Error();
+   setVersions((await res.json()).versions.reverse());
+  }catch{warn('No se pudo cargar el historial. Cierra y vuelve a abrirlo.')}
+ }
+ return <details className="cv-panel cv-disclosure" onToggle={e=>{if(e.currentTarget.open&&!versions)load()}}>
+  <summary>Historial de versiones · {record.current.number}</summary>
+  {error&&<p role="alert">{error}</p>}
+  {!versions&&!error&&<p>Cargando versiones…</p>}
+  {versions?.map(v=>{
+   const events=record.activity.filter(e=>e.version===v.number);
+   const approved=events.find(e=>e.action==='approve');
+   const created=events.at(-1);
+   return <details className="cv-version" key={v.number}>
+    <summary>V{v.number} · {v.details.title} · {offerStates[v.state]} · {v.confirmations.length} PDV confirmados</summary>
+    <p>Creada por {v.createdBy||created?.actorName||created?.actor||record.author} {created&&' · '+displayTime.format(new Date(created.at))}</p>
+    {approved&&<p>Aprobada por {approved.actorName||approved.actor} · {displayTime.format(new Date(approved.at))}</p>}
+    <VersionChanges version={v}/>
+    <OfferContents offer={v} directory={directory}/>
+    {v.details.notes&&<p>{v.details.notes}</p>}
+    <SubmittedCosting version={v}/>
+    {v.number!==record.current.number&&!record.archived&&['approved','sent','confirmed'].includes(record.current.state)&&<button type="button" className="cv-button" disabled={busy} onClick={()=>onAction({action:'revise',sourceVersion:v.number})}>Usar esta versión como borrador</button>}
+   </details>
+  })}
+ </details>;
 }
 
 function Activity({record}){
  return <details className="cv-panel cv-disclosure">
-  <summary>Historial</summary>
+  <summary>Registro de actividad</summary>
   <ol className="cv-history">{record.activity.map((event,index)=><li key={index}>
    <strong>{offerEvents[event.action]}</strong>
    <span>Versión {event.version} · {displayTime.format(new Date(event.at))} · {event.actorName||event.actor}{event.pdvIds.length?' · '+event.pdvIds.length+' PDV':''}</span>
@@ -388,6 +436,17 @@ export default function ConveniosWorkspace({permission,actor,initialOfferId,init
  },[retry]);
  const clockOffset=data?.clockOffset??0;
  useEffect(()=>{
+  if(!data?.nextUpdate||editingGuide||management||replicating||busy||selected&&!selected.view)return;
+  let timer;
+  function schedule(){
+   const delay=data.nextUpdate-Date.now()-clockOffset;
+   if(delay<=0)setRetry(n=>n+1);
+   else timer=setTimeout(schedule,Math.min(delay+200,2147483647));
+  }
+  schedule();
+  return ()=>clearTimeout(timer);
+ },[data,clockOffset,selected,editingGuide,management,replicating,busy]);
+ useEffect(()=>{
   let timer;
   function tick(){
    clearTimeout(timer);
@@ -435,7 +494,7 @@ export default function ConveniosWorkspace({permission,actor,initialOfferId,init
   if(busy||loading)return;
   setBusy(true);setError('');setNotice('');
   try{
-   const target=body.action==='editCheckoutGuide'?publishedStaffRecord:staffRecord||(body.action==='archive'?manageRecord:null);
+   const target=['editCheckoutGuide','revise'].includes(body.action)&&publishedStaffRecord?publishedStaffRecord:staffRecord||(body.action==='archive'?manageRecord:null);
    const {id,...result}=await request({method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({...body,id:target?.id,revision:target?.revision})});
    receive(result);
    window.dispatchEvent(new Event("convenios:changed"));
@@ -448,7 +507,7 @@ export default function ConveniosWorkspace({permission,actor,initialOfferId,init
     setStaffState('');
    }
    if(body.action==='create')setList(coordinator&&body.submitNow?'review':coordinator?'follow':'mine');
-   setNotice(offerEvents[body.submitNow?'submit':body.action]+'.');
+   setNotice(offerEvents[body.approveNow?'approve':body.submitNow?'submit':body.action]+'.');
   }catch(failure){setError(failure.message);}
   finally{setBusy(false);}
  }
@@ -463,7 +522,7 @@ export default function ConveniosWorkspace({permission,actor,initialOfferId,init
   if(expiredList&&expiryMonth&&details.endsOn.slice(0,7)!==expiryMonth)return false;
   if(expiredList&&historicPdv&&!item.pdvs.some(pdv=>pdv.id===historicPdv))return false;
   if(showStaffState&&staffState==='activation'&&(!['approved','sent','confirmed'].includes(item.current.state)||
-   item.current.confirmations.length===details.pdvIds.length))return false;
+   item.current.confirmations.length===details.pdvIds.length+(item.current.removedIds?.length||0)))return false;
   return (activeList||kind==='all'||caseType(details)===kind)&&matches(details,searchText);
  });
  const details=publishedDetail?record?.details:staffRecord?.current.details;
@@ -491,7 +550,8 @@ export default function ConveniosWorkspace({permission,actor,initialOfferId,init
     {!preview&&<Availability available={publishedDetail?record.availability:staffRecord.archived?archivedStatus:{status:staffRecord.current.state,label:offerStates[staffRecord.current.state]}}/>}
     {liveGuide&&<button type="button" className="cv-button cv-primary" onClick={()=>setEditingGuide(true)} disabled={busy}>Editar guía de caja</button>}
     {liveGuide&&<button type="button" className="cv-button" onClick={()=>manage('archive')} disabled={busy}><Archive size={16}/>Archivar {caseType(details).toLowerCase()}</button>}
-    {publishedStaffRecord&&<button type="button" className="cv-button" onClick={()=>pick({id:publishedStaffRecord.id})}>{liveGuide?'Gestionar cambios para TI':'Abrir ficha interna'}</button>}
+    {publishedStaffRecord&&!publishedStaffRecord.archived&&['approved','sent','confirmed'].includes(publishedStaffRecord.current.state)&&<button type="button" disabled={busy} className="cv-button cv-primary" onClick={()=>act({action:'revise'})}>{expiredDetail?'Reactivar con nueva versión':'Solicitar modificación'}</button>}
+    {publishedStaffRecord&&<button type="button" className="cv-button" onClick={()=>pick({id:publishedStaffRecord.id})}>Abrir ficha interna</button>}
     {staffRecord&&!editing&&<button type="button" className="cv-button" onClick={()=>setPreview(value=>!value)} disabled={busy}><Eye size={16}/>{preview?'Volver a la ficha':'Vista PDV'}</button>}
     {!preview&&canArchive&&<button type="button" className="cv-button" onClick={()=>manage(staffRecord.archived?'restore':'archive')} disabled={busy}>
      {staffRecord.archived?<><ArchiveRestore size={16}/>Restaurar</>:<><Archive size={16}/>Archivar</>}
@@ -557,6 +617,7 @@ export default function ConveniosWorkspace({permission,actor,initialOfferId,init
    </>}
    {staffRecord&&replicating&&<ReplicateOffer details={details} directory={data.directory} busy={busy} error={error} onClose={()=>setReplicating(false)} onSave={act}/>}
    {manageRecord&&management&&<ManageOffer record={manageRecord} action={management} busy={busy} error={error} onClose={()=>{setManagement('');setError('');}} onAction={act}/>}
+   {(staffRecord||publishedStaffRecord)&&!preview&&<VersionHistory key={record.id+':'+(staffRecord||publishedStaffRecord).revision} record={staffRecord||publishedStaffRecord} directory={data.directory} onAction={act} busy={busy}/>}
    {staffRecord&&!preview&&<Activity record={staffRecord}/>}
    {!record&&!newOffer&&<p className="cv-empty">Esta ficha ya no está disponible.</p>}
   </>}

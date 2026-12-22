@@ -183,6 +183,38 @@ function validateSubmission(details){
   }
  }
 }
+function changesBetween(before,after,pdvs){
+ const changes=[];
+ const add=(field,a,b)=>{if((a??'')!==(b??''))changes.push({field,before:String(a??'—'),after:String(b??'—')})};
+ const compare=(a,b,prefix='')=>{
+  const labels={title:'Nombre',partner:'Institución',startsOn:'Inicio',endsOn:'Fin',opens:'Apertura',closes:'Cierre',products:'Productos',code:'Código',charge:'Cobro',discountValue:'Descuento',allowance:'Cupo',redemptionLimit:'Límite',reimbursement:'Reembolso',instructions:'Pasos de caja',notes:'Observaciones',mode:'Modalidad',checkoutGuide:'Guía de caja',validation:'Validación',couponQuantity:'Cupones',emoji:'Emoji'};
+  for(const [key,label] of Object.entries(labels))add(prefix+label,a[key],b[key]);
+  const list=(x,y)=>(x.pdvIds||[]).filter(id=>!y.pdvIds?.includes(id)).map(id=>pdvs.find(p=>p.id===id)?.name||id).join(', ');
+  const plus=list(b,a),minus=list(a,b);
+  if(plus)add(prefix+'PDV agregados','—',plus);
+  if(minus)add(prefix+'PDV retirados',minus,'—');
+  if(JSON.stringify(a.beneficiaries||[])!==JSON.stringify(b.beneficiaries||[]))add(prefix+'Beneficiarios',a.beneficiaries?.length||0,(b.beneficiaries?.length||0)+' · lista actualizada');
+  if(a.scenario||b.scenario)add(prefix+'Valor de promoción',a.scenario?.value,b.scenario?.value);
+ };
+ compare(before,after);
+ const keyed=d=>new Map(d.benefits.map((b,i)=>[b.id||'legacy-'+i,b]));
+ const left=keyed(before),right=keyed(after);
+ for(const id of new Set([...left.keys(),...right.keys()])){
+  const a=left.get(id),b=right.get(id);
+  if(a&&b)compare(a,b,(b.title||'Beneficio')+' · ');
+  else add('Beneficio',a?.title,b?.title);
+ }
+ return changes;
+}
+function planChange(version,body){
+ const reason=str(body.reason,600,'Motivo del cambio');
+ assert(reason,'Explica el motivo del cambio.');
+ const value=str(body.effectiveAt,16,'Fecha y hora del cambio');
+ assert(value.length===16&&value[10]==='T'&&safeDate(value.slice(0,10))&&safeTime(value.slice(11)),'Indica la fecha y hora del cambio en Ecuador continental.');
+ version.reason=reason;
+ version.effectiveAt=value;
+}
+export const effectiveMoment=v=>Date.parse(v.effectiveAt+':00-05:00');
 const newVersion=(details,number)=>({number,details,state:'draft',confirmations:[]});
 
 export function changeOffer(record,body,actor,pdvs,now=new Date()){
@@ -239,8 +271,15 @@ export function changeOffer(record,body,actor,pdvs,now=new Date()){
     const agreement=caseType(details)==='Convenio';
     const artwork=body.artwork===undefined?details.artwork:body.artwork===''&&agreement?'':agreement?validateRecipePhoto(body.artwork):details.artwork;
     assert(checkoutGuide||(instructions.every(Boolean)&&instructions.length),'Escribe una guía general o los pasos de cada beneficio.');
+    note=str(body.reason,600,'Motivo del cambio');
+    assert(note,'Explica el motivo del cambio.');
     guideEdit={version:published.number,changes:[]};
     const set=(field,oldValue,newValue,write)=>{if(oldValue!==newValue){guideEdit.changes.push({field,before:oldValue,after:newValue});write();}};
+    if(body.displayTitle!==undefined){
+     const display=str(body.displayTitle,150,'Título visible');
+     assert(display,'Escribe el título visible.');
+     set('Título visible',details.title,display,()=>{details.title=display});
+    }
     set('Cómo facturar',details.checkoutGuide||'',checkoutGuide,()=>{details.checkoutGuide=checkoutGuide;});
     details.benefits.forEach((item,i)=>set('Nota · '+(item.title||i+1),item.instructions||'',instructions[i],()=>{item.instructions=instructions[i];}));
     if(icons)details.benefits.forEach((item,i)=>set('Emoji · '+(item.title||i+1),item.emoji||'',icons[i],()=>{item.emoji=icons[i];}));
@@ -269,7 +308,29 @@ export function changeOffer(record,body,actor,pdvs,now=new Date()){
     assert(canDraft(version.state),'Esta versión está en revisión o aprobada.',409);
     assert(version.details.format!==2||body.details?.format===2,'Actualiza la ficha para continuar.',409);
     version.details=draftDetails(body.details,pdvs,coordinator,{requester:next.author,previous:version.details});
-    if(body.action==='submit')submit(version);
+    if(version.number>1){
+     planChange(version,body);
+     note=version.reason;
+     version.changes=changesBetween(next.versions.at(-2).details,version.details,pdvs);
+     const old=new Set();
+     for(const v of next.versions.slice(0,-1))for(const c of v.confirmations){
+      if(v.details.pdvIds.includes(c.pdvId))old.add(c.pdvId);else old.delete(c.pdvId);
+     }
+     version.removedIds=[...old].filter(id=>!version.details.pdvIds.includes(id)&&pdvs.some(p=>p.id===id));
+    }
+    if(body.action==='submit'){
+     if(version.number>1){
+      const d=version.details;
+      assert((d.format===2?d.benefits:[d]).every(b=>version.effectiveAt<b.endsOn+'T'+(b.closes||'24:00')&&offerAvailability(b,now).status!=='expired'),'Actualiza las fechas de los beneficios. El cambio debe entrar antes del cierre.');
+     }
+     submit(version);
+     if(body.approveNow===true){
+      assert(coordinator&&version.number>1,'Solo Coordinación puede aprobar directamente una modificación.',403);
+      assert(version.details.benefits.every(b=>benefitMode(version.details,b)!=='gift'||b.code),'Asigna el código de la Gift Card.');
+      next.activity.unshift({action:'submit',actor:actor.email,actorName:actor.name,at,version:version.number,note,pdvIds:eventPdvs});
+      version.state='approved';
+     }
+    }
     break;
    case 'setGiftCode': {
     assert(coordinator,'Solo Coordinación de Producto puede definir el código de Gift Card.',403);
@@ -302,8 +363,8 @@ export function changeOffer(record,body,actor,pdvs,now=new Date()){
    case 'confirm': {
     assert(coordinator,'Solo Coordinación de Producto registra la confirmación de TI.',403);
     assert(version.state==='sent'||version.state==='confirmed','Registra el correo enviado a TI primero.',409);
-    assert(Array.isArray(body.pdvIds)&&body.pdvIds.length<=version.details.pdvIds.length,'Selecciona los PDV que TI confirmó.');
-    const targets=new Set(version.details.pdvIds);
+    assert(Array.isArray(body.pdvIds)&&body.pdvIds.length<=version.details.pdvIds.length+(version.removedIds?.length||0),'Selecciona los PDV que TI confirmó.');
+    const targets=new Set([...version.details.pdvIds,...(version.removedIds||[])]);
     const confirmed=new Set(version.confirmations.map(entry=>entry.pdvId));
     const ids=[...new Set(body.pdvIds)];
     assert(ids.length&&ids.every(id=>targets.has(id)),'Selecciona solo PDV incluidos en la versión aprobada.');
@@ -316,7 +377,13 @@ export function changeOffer(record,body,actor,pdvs,now=new Date()){
    }
    case 'revise':
     assert(canRevise(version.state),'Completa la revisión de esta versión primero.',409);
-    next.versions.push(newVersion(structuredClone(version.details),version.number+1));
+    const source=body.sourceVersion===undefined?version:next.versions.find(v=>v.number===body.sourceVersion);
+    assert(source,'No se encontró la versión de origen.');
+    const draft=newVersion(structuredClone(source.details),version.number+1);
+    draft.sourceVersion=source.number;
+    draft.createdBy=actor.name||actor.email;
+    draft.createdAt=at;
+    next.versions.push(draft);
     break;
    default: throw new RecipeError('Acción desconocida.');
   }
@@ -327,7 +394,7 @@ export function changeOffer(record,body,actor,pdvs,now=new Date()){
  }
  next.revision++;
  next.updatedAt=at;
- next.activity.unshift({action:body.action==='create'&&body.submitNow===true?'submit':body.action,version:guideEdit?.version??latest(next).number,at,actor:actor.email,note,pdvIds:eventPdvs,...(guideEdit?{changes:guideEdit.changes}:{})});
+ next.activity.unshift({actorName:actor.name,action:body.action==='submit'&&body.approveNow===true?'approve':body.action==='create'&&body.submitNow===true?'submit':body.action,version:guideEdit?.version??latest(next).number,at,actor:actor.email,note,pdvIds:eventPdvs,...(guideEdit?{changes:guideEdit.changes}:{})});
  const notice=makeNotice(next);
  if(notice)next.notices=[notice,...(next.notices||[])].slice(0,50);
  return next;
@@ -337,7 +404,7 @@ export function staffOffers(records,actor){
  return records.filter(record=>owner(record,actor)).map(record=>{
   const {versions,...rest}=record;delete rest.notices;
   const current=versions.at(-1);
-  const publishedGuide=actor.convenios==='coordinator'?versions.filter(version=>version.confirmations.length>0).map(({number,details})=>({number,checkoutGuide:details.checkoutGuide||'',artwork:Boolean(details.artwork),benefits:details.benefits.map(({title,instructions,emoji})=>({title,instructions,emoji}))})):undefined;
+  const publishedGuide=actor.convenios==='coordinator'?versions.filter(version=>version.confirmations.length>0).map(({number,details})=>({number,title:details.title,checkoutGuide:details.checkoutGuide||'',artwork:Boolean(details.artwork),benefits:details.benefits.map(({title,instructions,emoji})=>({title,instructions,emoji}))})):undefined;
   return {...rest,current:{...current,details:{...current.details,requester:record.author}},hasPublished:versions.some(version=>version.confirmations.length>0),...(publishedGuide?{publishedGuide}:{})};
  });
 }
@@ -354,10 +421,12 @@ function publishedForPdv(record,pdvId,clock){
  const {date,time}=clock;
  for(const version of record.versions.toReversed()){
   const {details}=version;
+  if(version.effectiveAt&&date+'T'+time<version.effectiveAt)continue;
+  if(version.removedIds?.includes(pdvId)&&version.confirmations.some(c=>c.pdvId===pdvId))break;
   if(!version.confirmations.length||date<details.startsOn)continue;
   const effective=date>details.startsOn||!details.opens||time>=details.opens;
   if(!details.pdvIds.includes(pdvId)){
-   if(effective)break;
+   if(!version.effectiveAt&&effective)break;
    continue;
   }
   const confirmation=version.confirmations.find(entry=>entry.pdvId===pdvId);
@@ -434,7 +503,7 @@ export function expiredStaffOffers(records,directory,now=new Date(),onlyPdvId){
   return (separate?version.details.benefits:[version.details]).flatMap(terms=>{
    const availability=offerAvailability(terms,now);
    if(availability.status!=='expired')return [];
-   const validConfirmations=version.confirmations.filter(({pdvId,at})=>(onlyPdvId instanceof Set?onlyPdvId.has(pdvId):!onlyPdvId||pdvId===onlyPdvId)&&terms.pdvIds.includes(pdvId)&&offerAvailability(terms,new Date(at)).status!=='expired');
+   const validConfirmations=version.confirmations.filter(({pdvId,at})=>(onlyPdvId instanceof Set?onlyPdvId.has(pdvId):!onlyPdvId||pdvId===onlyPdvId)&&terms.pdvIds.includes(pdvId)&&offerAvailability(terms,new Date(Math.max(Date.parse(at),effectiveMoment(version)||0))).status!=='expired');
    if(validConfirmations.length===0)return [];
    const pdvs=validConfirmations.map(({pdvId})=>({id:pdvId,name:names.get(pdvId)||pdvId.replaceAll('-',' ').toUpperCase()}));
    pdvs.sort((a,b)=>a.name.localeCompare(b.name,'es'));

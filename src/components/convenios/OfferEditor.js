@@ -380,6 +380,9 @@ function stepError(step,details,benefits,campaignName){
 
 export default function OfferEditor({record,directory,coordinator,newType,onSave,busy}){
  const [details,setDetails]=useState(()=>record?editableOffer(record.current.details):emptyOffer(newType));
+ const revision=record?.current.number>1;
+ const [reason,setReason]=useState(record?.current.reason||'');
+ const [effectiveAt,setEffectiveAt]=useState(record?.current.effectiveAt||'');
  const [previewLogo,setPreviewLogo]=useState(()=>details.partnerLogoUrl||'');
  const [step,setStep]=useState(0),[furthest,setFurthest]=useState(0),[warning,setWarning]=useState('');
  const heading=useRef(null);
@@ -398,7 +401,8 @@ export default function OfferEditor({record,directory,coordinator,newType,onSave
   setWarning('');setStep(next);setFurthest(current=>Math.max(current,next));
   requestAnimationFrame(()=>heading.current?.focus());
  }
- function submit(sending){
+ function submit(sending,approveNow=false){
+  if(revision&&(!reason.trim()||!effectiveAt)){setWarning('Completa el motivo, la fecha y la hora del cambio.');heading.current?.focus();return;}
   if(sending){
    for(let index=0;index<3;index++){
     const error=stepError(index,details,benefits,campaignName);
@@ -408,7 +412,7 @@ export default function OfferEditor({record,directory,coordinator,newType,onSave
   const {artwork,...fields}=details;
   const title=agreement?(details.title||details.partner):campaignName?details.title:benefits[0]?.title;
   const carryArtwork=artwork?.startsWith('/api/recipes/convenios?');
-  onSave({action:record?(sending?'submit':'save'):'create',submitNow:!record&&sending,
+  onSave({reason,effectiveAt,approveNow,action:record?(sending?'submit':'save'):'create',submitNow:!record&&sending,
    details:{...fields,benefits,title:(title?.trim()||'Borrador de '+(agreement?'convenio':'promoción')).slice(0,150),...(!carryArtwork?{artwork}:{})}});
  }
  return <form onSubmit={event=>{
@@ -420,6 +424,14 @@ export default function OfferEditor({record,directory,coordinator,newType,onSave
   }
  }}>
   <fieldset className="cv-form-fieldset" disabled={busy}>
+   {revision&&<section className="cv-panel cv-plan">
+    <strong>Modificación · Versión {record.current.number}</strong>
+    <p>Los PDV conservan las condiciones anteriores mientras estén vigentes. Cada cambio requiere confirmación de TI y se aplica desde la fecha indicada.</p>
+    <div className="cv-grid">
+     <label>Motivo del cambio *<textarea required maxLength={600} rows={2} value={reason} onChange={e=>setReason(e.target.value)} placeholder="Ej. Ampliar la promoción a tres locales de Quito"/></label>
+     <label>Fecha y hora del cambio *<input required type="datetime-local" value={effectiveAt} onChange={e=>setEffectiveAt(e.target.value)}/><small>Hora de Ecuador continental. Revisa también la vigencia de cada beneficio.</small></label>
+    </div>
+   </section>}
    <ol className="cv-wizard-steps" aria-label="Pasos de la ficha">
     {steps.map((label,index)=><li key={label}><button type="button" aria-current={step===index?'step':undefined} disabled={index>furthest} onClick={()=>go(index)}>
      <span>{index<step?<Check size={15}/>:index+1}</span>{label}</button></li>)}
@@ -466,6 +478,7 @@ export default function OfferEditor({record,directory,coordinator,newType,onSave
    <div className="cv-actions cv-save-bar">
     {step>0&&<button type="button" className="cv-button" onClick={()=>go(step-1)}><ArrowLeft size={16}/>Atrás</button>}
     <button type="button" className="cv-button" onClick={()=>submit(false)}>{busy?'Guardando…':'Guardar borrador'}</button>
+    {coordinator&&revision&&step===3&&<button type="button" className="cv-button cv-primary" onClick={()=>submit(true,true)}>Guardar y aprobar cambio</button>}
     <button type="submit" className="cv-button cv-primary">{step===3?'Enviar a aprobación':<>Continuar<ArrowRight size={16}/></>}</button>
    </div>
   </fieldset>

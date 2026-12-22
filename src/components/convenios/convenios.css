@@ -277,3 +277,14 @@ button.cv-active-agreement:hover{filter:brightness(1.08)}
  .cv-checkout-list>li{grid-template-columns:1fr;gap:6px;padding:12px 0}
  .cv-checkout-list>li>div:first-child{justify-content:space-between}
 }
+
+.cv-panel.cv-plan{background:#fff8f1;border:1px solid #efceb1;border-left:4px solid #dc7628;margin:14px 0;padding:18px;overflow-wrap:anywhere}
+.cv-plan p,.cv-version p{margin:6px 0 14px;font-size:14px}
+.cv-plan label{display:grid;gap:6px;min-width:0}
+.cv-plan input,.cv-plan textarea{background:white;min-width:0;width:100%;padding:10px;border:1px solid #dfcbb8;border-radius:9px}
+.cv-diff{display:grid;grid-template-columns:1fr 1fr 1fr;font-size:13px}
+.cv-diff>div{display:contents}
+.cv-diff>strong,.cv-diff>div>*{padding:9px;border-bottom:1px solid #ebdfd3;background:white}
+.cv-diff>div>b{color:#196744;background:#edf9f2}
+.cv-version{border-top:1px solid #eddfd1;padding:14px 0;overflow-wrap:anywhere}
+.cv-version summary{cursor:pointer;font-weight:600}

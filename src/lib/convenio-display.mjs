@@ -134,9 +134,10 @@ export function offerEmail(version,pdvs){
   ].filter(Boolean).join('\n');
  });
  return {
-  subject:'Parametrización en ERP y POS | '+details.title,
+  subject:(version.number>1?'Modificación V'+version.number+' | ':'Parametrización en ERP y POS | ')+details.title,
   body:[
    'Estimado equipo de TI,','Por favor, parametrizar la siguiente ficha en el ERP y POS de los PDV indicados.',
+   ...(version.effectiveAt?['Cambio desde '+version.effectiveAt.replace('T',' ')+' (Ecuador continental)','Motivo: '+version.reason,...(version.changes||[]).map(c=>c.field+': '+c.before+' → '+c.after)]:[]),
    'Solicitud de: '+details.requester,'Nombre: '+details.title,'Clase de ficha: '+caseType(details),
    details.couponQuantity&&'Cupones emitidos: '+details.couponQuantity,
    'PDV participantes:\n'+targets.join('\n'),

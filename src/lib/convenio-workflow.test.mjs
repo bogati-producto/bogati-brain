@@ -62,7 +62,7 @@ test('Coordinación updates only the live checkout guide while a replacement dra
  for(const action of ['approve','sent','confirm','revise']){
   record=changeOffer(record,{action,revision:record.revision,pdvIds:[colon.id]},product,directory,now);
  }
- const change={action:'editCheckoutGuide',revision:record.revision,version:1,checkoutGuide:'Registra la promoción.\nVerifica el total.',benefitNotes:[''],benefitEmojis:['🥇'],details:{pdvIds:[chillogallo.id]}};
+ const change={action:'editCheckoutGuide',reason:'Actualizar pasos',revision:record.revision,version:1,checkoutGuide:'Registra la promoción.\nVerifica el total.',benefitNotes:[''],benefitEmojis:['🥇'],details:{pdvIds:[chillogallo.id]}};
  assert.throws(()=>changeOffer(record,change,author,directory,now),{status:403});
  assert.throws(()=>changeOffer(record,{...change,version:2},product,directory,now),{status:409});
  assert.throws(()=>changeOffer(record,{...change,benefitEmojis:['texto']},product,directory,now),{status:400});
@@ -404,7 +404,7 @@ test('A returned draft and a new version retain the previous confirmed copy unti
  assert.equal(pdvOffers([record],chillogallo.id,now).length,0);
  apply('revise',author);
  const revised={...promo,benefits:[{...benefit,charge:'$5,25'}]};
- apply('submit',author,{details:revised});
+ apply('submit',author,{details:revised,reason:'Ajuste de precio',effectiveAt:'2026-11-28T10:00'});
  apply('approve',product);
  assert.equal(pdvOffers([record],colon.id,now)[0].details.benefits[0].charge,'$5,50');
  apply('sent',product);
@@ -607,6 +607,9 @@ async function verifyPdvAccess(storage){
   assert.equal(tracked.details,undefined);
   assert.deepEqual(communityView.active.map(item=>[item.id,item.locations]),[[id,[colon.name]]]);
   await mutate(author,'revise');
+  const history=user=>GET(request('convenios?history='+id,user));
+  for(const user of [author,product])assert.deepEqual((await (await history(user)).json()).versions.map(v=>v.number),[1,2]);
+  assert.equal((await history(community)).status,404);
   const afterRevision=await (await call(author)).json();
   assert.equal(afterRevision.records[0].current.details.artwork,photoPath);
   const copy={action:'create',copyArtwork:true,replica:true,id,revision,details:{...retainedDetails,title:'Copia de prueba',
@@ -769,4 +772,33 @@ test('Web Push envía solo a dispositivos asignados y retira los caducados',asyn
  assert.equal(send.mock.calls.length,3);
  assert.equal(send.mock.calls[2].arguments[0].endpoint,sub(colon.id).endpoint);
  assert.deepEqual(JSON.parse(send.mock.calls[2].arguments[1]),{id:'n1'});
+});
+
+test('Cambios programados: se mantienen precio y PDV hasta la hora de Ecuador y confirmación individual',()=>{
+ const now=new Date('2026-12-08T16:00:00Z');
+ let record=changeOffer(null,{action:'create',submitNow:true,details:promo},author,directory,now);
+ const act=(action,extra={},who=product)=>record=changeOffer(record,{action,revision:record.revision,...extra},who,directory,now);
+ act('approve');act('sent');act('confirm',{pdvIds:promo.pdvIds});
+ act('revise',{},author);
+ const details={...promo,pdvIds:[colon.id],benefits:[{...benefit,charge:'$4,99'}]};
+ const plan={details,reason:'Ajustar el precio y retirar un local',effectiveAt:'2026-12-08T14:30'};
+ assert.throws(()=>act('submit',{...plan,reason:'  '}),/motivo/);
+ assert.throws(()=>act('submit',{...plan,effectiveAt:''}),/fecha y hora/);
+ assert.throws(()=>act('submit',{...plan,approveNow:true},author),{status:403});
+ act('submit',{...plan,approveNow:true});
+ assert.equal(record.versions[1].state,'approved');
+ assert.equal(record.versions[1].createdBy,author.email);
+ assert.match(offerEmail(record.versions[1],directory).body,/PDV retirados/);
+ act('sent');act('confirm',{pdvIds:[colon.id]});
+ const before=new Date('2026-12-08T19:29:59Z'),after=new Date('2026-12-08T19:30:00Z');
+ assert.equal(pdvOffers([record],colon.id,before)[0].version,1);
+ assert.equal(pdvOffers([record],colon.id,after)[0].version,2);
+ assert.equal(pdvOffers([record],chillogallo.id,after)[0].version,1);
+ act('confirm',{pdvIds:[chillogallo.id]});
+ assert.equal(pdvOffers([record],chillogallo.id,before)[0].version,1);
+ assert.equal(pdvOffers([record],chillogallo.id,after).length,0);
+ assert.ok(inbox([record],branch(chillogallo,'pdv@test'))[0].removed);
+ act('revise',{sourceVersion:1});
+ assert.equal(record.versions[2].details.benefits[0].charge,benefit.charge);
+ assert.equal(record.versions[2].state,'draft');
 });

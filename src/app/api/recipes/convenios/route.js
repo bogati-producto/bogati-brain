@@ -25,9 +25,21 @@ import {convenioProducts} from '../../../../lib/convenio-product-provider.mjs';
 export const runtime='nodejs';
 const headers={'Cache-Control':'no-store'};
 const linkOffer=offer=>({...offer,details:linkArtwork(offer.details,offer.id)});
+function nextUpdate(records,actor,now){
+ let next=Infinity;
+ for(const record of records){
+  if(record.archived)continue;
+  for(const version of record.versions){
+   if(!version.effectiveAt)continue;
+   const time=Date.parse(version.effectiveAt+':00-05:00');
+   if(time>now.getTime()&&time<next&&version.confirmations.some(c=>actor.storeRole?actor.storeIds.includes(c.pdvId):actor.convenios!=='pdv'||actor.pdvId===c.pdvId))next=time;
+  }
+ }
+ return Number.isFinite(next)?next:null;
+}
 function staffView(records,actor,directory,now){
  return {
-  permission:actor.convenios,directory,checkedAt:now.toISOString(),
+  permission:actor.convenios,directory,checkedAt:now.toISOString(),nextUpdate:nextUpdate(records,actor,now),
   records:staffOffers(records,actor).map(offer=>({...offer,current:{...offer.current,details:linkArtwork(offer.current.details,offer.id)}})),
   active:activeStaffOffers(records,directory,now).map(linkOffer),
   expired:expiredStaffOffers(records,directory,now).map(linkOffer),
@@ -46,7 +58,7 @@ async function artworkResponse(request,query,store,actor,directory,now){
  const available=actor.storeRole?[...activeStaffOffers(records,directory,now),...expiredStaffOffers(records,directory,now,new Set(directory.map(p=>p.id)))]:actor.convenios==='pdv'?[
   ...pdvOffers(records,actor.pdvId,now),...expiredStaffOffers(records,directory,now,actor.pdvId),
  ]:[
-  ...staffOffers(records,actor).map(offer=>offer.current),
+  ...(staffOffers(records,actor).length?record.versions:[]),
   ...activeStaffOffers(records,directory,now),
   ...expiredStaffOffers(records,directory,now),
  ];
@@ -83,6 +95,12 @@ async function handle(request){
     return Response.json({ok:true},{headers});
    }
    return Response.json({alerts:inbox(await noticeRows(),actor),key:await pushKey().catch(()=>null)},{headers});
+  }
+  if(request.method==='GET'&&query.has('history')){
+   store=openConvenioStore();
+   const record=await store.readOffer(query.get('history'));
+   if(!record||!(actor.convenios==='coordinator'||actor.convenios==='author'&&actor.email===record.author))throw new RecipeError('Ficha no disponible.',404);
+   return Response.json({versions:record.versions.map(v=>({...v,details:linkArtwork(v.details,record.id)}))},{headers});
   }
   if(request.method==='GET'&&query.has('costing')){
    if(actor.convenios==='pdv')throw new RecipeError('Tu cuenta solo puede consultar los beneficios de su PDV.',403);
@@ -124,12 +142,12 @@ async function handle(request){
    const offers=pdv?pdvOffers(records,pdv.id,now):activeStaffOffers(records,directory,now);
    return Response.json({options:[...new Map(offers.map(row=>[row.id,{id:row.id,name:row.details.title,detail:row.details.partner}])).values()]},{headers});
   }
-  if(actor.storeRole)return Response.json({permission:'operations',directory,checkedAt:now.toISOString(),
+  if(actor.storeRole)return Response.json({permission:'operations',directory,checkedAt:now.toISOString(),nextUpdate:nextUpdate(records,actor,now),
    records:activeStaffOffers(records,directory,now).map(linkOffer),
    expired:expiredStaffOffers(records,directory,now,new Set(directory.map(p=>p.id))).map(linkOffer)
   },{headers});
   if(pdv){
-   return Response.json({permission:'pdv',pdv,checkedAt:now.toISOString(),
+   return Response.json({permission:'pdv',pdv,checkedAt:now.toISOString(),nextUpdate:nextUpdate(records,actor,now),
     records:pdvOffers(records,pdv.id,now).map(linkOffer),
     expired:expiredStaffOffers(records,directory,now,pdv.id).map(linkOffer),
    },{headers});

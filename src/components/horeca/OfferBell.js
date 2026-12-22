@@ -1,5 +1,5 @@
 'use client';
-import {useState,useEffect} from 'react';
+import {useState,useEffect,useRef} from 'react';
 
 const endpoint='/api/recipes/convenios?alerts=1';
 export function useOfferInbox(enabled,email){
@@ -36,7 +36,19 @@ export function useOfferInbox(enabled,email){
  return [enabled?data:{alerts:[]},set];
 }
 
-export function PushControl({publicKey,email}){
+export function PushControl({publicKey,email,open,onSound}){
+ const dialog=useRef(null);
+ const decision='brain:notification-prompt:v1:'+email;
+ useEffect(()=>{
+  if(!publicKey||!window.Notification||!navigator.serviceWorker||!window.PushManager)return;
+  const node=dialog.current;
+  if(Notification.permission==='default'&&!localStorage.getItem(decision)&&!document.querySelector('dialog[open]'))node.showModal();
+  return ()=>node?.close();
+ },[publicKey,decision]);
+ function dismiss(){
+  localStorage.setItem(decision,'dismissed');
+  dialog.current?.close();
+ }
  const [active,setActive]=useState(false),[error,warn]=useState(''),[busy,wait]=useState(false);
  const key='brain:push:'+email;
  useEffect(()=>{
@@ -47,6 +59,7 @@ export function PushControl({publicKey,email}){
   wait(true);warn('');
   try{
    if(!navigator.serviceWorker||!window.PushManager||!window.Notification)throw Error('Este navegador no admite avisos externos.');
+   if(Notification.permission==='denied')throw Error('Abre los permisos del sitio en tu navegador y permite las notificaciones.');
    if(!active&&await Notification.requestPermission()!=='granted')throw Error('Permite las notificaciones en tu navegador para recibirlas fuera de Brain.');
    await navigator.serviceWorker.register('/brain-alerts.js');
    const reg=await navigator.serviceWorker.ready;
@@ -55,9 +68,22 @@ export function PushControl({publicKey,email}){
    if(!response.ok)throw Error('No se pudo guardar la preferencia.');
    if(active){await sub.unsubscribe();localStorage.removeItem(key)}
    else localStorage.setItem(key,sub.endpoint);
-   setActive(!active);
-  }catch(e){warn(e.message)}
+   setActive(!active);dismiss();
+  }catch(e){
+   warn(e.message);
+   if(window.Notification?.permission==='denied')localStorage.setItem(decision,'blocked');
+  }
   finally{wait(false)}
  }
- return publicKey?<><button className="crm-quiet" disabled={busy} aria-pressed={active} onClick={toggle}>{active?'Desactivar':'Activar'} avisos con Brain cerrado</button>{error&&<small role="alert">{error}</small>}</>:null;
+ return publicKey?<><dialog ref={dialog} className="brain-prompt" onCancel={dismiss} aria-labelledby="brain-prompt-title">
+  <div className="brain-prompt-icon" aria-hidden="true">🔔</div>
+  <h2 id="brain-prompt-title">¿Te avisamos cuando haya novedades?</h2>
+  <p>Recibe avisos de convenios y promociones que te corresponden, incluso con Bogati Brain cerrado.</p>
+  <small>También activaremos el sonido dentro de Brain. Puedes cambiar ambas opciones desde la campana.</small>
+  {error&&<p role="alert">{error}</p>}
+  <button className="brain-enable" disabled={busy} onClick={()=>{onSound();toggle()}}>{busy?'Activando…':'Activar notificaciones'}</button>
+  <button disabled={busy} onClick={dismiss}>Ahora no</button>
+ </dialog>
+ {open&&<><button className="crm-quiet" disabled={busy} aria-pressed={active} onClick={toggle}>{active?'Desactivar':'Activar'} avisos con Brain cerrado</button>{error&&<small role="alert">{error}</small>}</>}
+ </>:null;
 }

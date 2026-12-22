@@ -136,3 +136,14 @@
 .crm-alert-list,.crm-alert-banner{overflow-wrap:anywhere;width:min(340px,calc(100vw - 76px))}
 .crm-alert-banner span{display:-webkit-box;-webkit-line-clamp:4;-webkit-box-orient:vertical;overflow:hidden}
 .crm-alert-list .crm-quiet{display:flex;align-items:center;gap:6px;color:#a04110}
+
+.brain-hidden-panel>:not(dialog){display:none!important}
+.brain-prompt{position:fixed;inset:0;margin:auto;padding:30px;width:min(420px,92vw);border:none;border-radius:22px;text-align:center;background:white;color:#382317;box-shadow:0 18px 90px #331a1230}
+.brain-prompt::backdrop{background:#311c144d;backdrop-filter:blur(4px)}
+.brain-prompt-icon{margin:0 auto 16px;background:#fff0df;border-radius:22px;width:64px;line-height:64px;font-size:30px}
+.brain-prompt h2{font-size:23px;font-weight:700;line-height:1.22}
+.brain-prompt p{font-size:15px;line-height:1.5;margin:15px 0}
+.brain-prompt small{display:block;font-size:13px;line-height:1.5}
+.brain-prompt button{display:block;width:100%;font-size:15px;padding:12px;border-radius:12px}
+.brain-prompt .brain-enable{background:#bc4606;color:white;font-weight:600;margin:22px 0 5px}
+.brain-prompt [role=alert]{color:#972620}
