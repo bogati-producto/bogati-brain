@@ -1,3 +1,4 @@
+import {settingsId} from './convenio-push-store.mjs';
 import {DatabaseSync} from 'node:sqlite';
 import {mkdirSync} from 'node:fs';
 import path from 'node:path';
@@ -46,6 +47,7 @@ export function openConvenioStore(){
   return record?.deleted?null:record;
  }
  return {
+  notices(){return db.prepare("SELECT json_extract(value,'$.notices') notices FROM offers WHERE json_extract(value,'$.notices') IS NOT NULL AND coalesce(json_extract(value,'$.archived'),0)=0").all().map(row=>({notices:JSON.parse(row.notices)}));},
   read(){return db.prepare("SELECT value FROM offers WHERE json_extract(value,'$.deleted') IS NULL ORDER BY updated_at DESC,id").all().map(row=>JSON.parse(row.value));},
   readOffer,
   readArtwork(id){return db.prepare('SELECT jpeg FROM artwork WHERE id=?').get(id)?.jpeg;},
@@ -67,8 +69,16 @@ export function openConvenioStore(){
 }
 
 const cloudConvenioStore={
+ async notices(){
+  const rows=[];
+  for(let offset=0;;offset+=200){
+   const page=await supabaseRows('convenios_store','select=notices:value->notices&value->notices=not.is.null&or=(value->>archived.is.null,value->>archived.eq.false)&order=id.asc&limit=200&offset='+offset);
+   rows.push(...page);
+   if(page.length<200)return rows;
+  }
+ },
  async readOffer(id){
-  if(!offerId(id))return null;
+  if(id===settingsId||!offerId(id))return null;
   const [row]=await supabaseRows('convenios_store','id=eq.'+id+'&select=value');
   return row?.value?.deleted?null:row?.value??null;
  },
@@ -82,7 +92,7 @@ const cloudConvenioStore={
   let after='';
   for(;;){
    const cursor=after?'&id=gt.'+after:'';
-   const page=await supabaseRows('convenios_store','select=id,value&order=id.asc&limit='+limit+'&id=neq.directory'+cursor);
+   const page=await supabaseRows('convenios_store','select=id,value&order=id.asc&limit='+limit+'&id=neq.directory&id=neq.'+settingsId+cursor);
    records.push(...page.filter(row=>!row.value.deleted).map(row=>row.value));
    if(page.length<limit)break;
    after=page.at(-1).id;

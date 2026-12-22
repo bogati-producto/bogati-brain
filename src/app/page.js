@@ -42,6 +42,15 @@ export default function Home(){
  const [settingsOpen,setSettingsOpen]=useState(false);
  const [horecaOpen,setHorecaOpen]=useState(false),[horecaView,setHorecaView]=useState('quote'),[horecaRequest,setHorecaRequest]=useState(null);
  async function logout(){
+  try{
+   const registration=await navigator.serviceWorker?.getRegistration('/');
+   const sub=await registration?.pushManager?.getSubscription();
+   if(sub&&registration.active?.scriptURL===location.origin+'/brain-alerts.js'){
+    const body=JSON.stringify({subscription:sub,remove:true});
+    await sub.unsubscribe();
+    await fetch('/api/recipes/convenios?alerts=1',{method:'POST',headers:{'Content-Type':'application/json'},body,signal:AbortSignal.timeout(3000)});
+   }
+  }catch{/* Signing out must work offline. */}
   try{await fetch('/api/recipes/session',{method:'DELETE'});}
   finally{setDestination(null);setSession(null);setSection('recipes');setSettingsOpen(false);setHorecaOpen(false);setHorecaRequest(null);setConveniosOpen(false);}
  }
@@ -133,9 +142,12 @@ export default function Home(){
   </div>}
  </div>}
  <span className="nav-foot">BOGATI</span></nav>
- <div className="app-panel"><Announcements key={session.email||session.actor} account={session.email||session.actor} open={section==='announcements'} destinationError={destinationError} onCount={setAnnouncementCount}/>{section!=='announcements'&&<div className="announcement-module-content">{section==='forms'&&surveyEmail===session.email?<SurveyAdmin/>:section==='horeca-crm'&&canUseCrm?<HorecaCrm key={crmTarget.sequence} focusTask={crmTarget.task} focusContact={crmTarget.sequence===0&&destination?.type==='contact'?destination.id:null} focusCampaign={crmTarget.sequence===0&&destination?.type==='campaign'?destination.id:null}/>:section==='access'&&(role==='admin'||session.convenios==='operations')?<AccessSettings onLogout={logout} onUsersChange={updateAccountPermissions}/>:section==='password'&&session?.canChangePassword?<AccountPassword onLogout={logout}/>:section==='horeca'&&canUseHoreca?<HorecaSection canUseCrm={canUseCrm} request={horecaRequest} onViewChange={setHorecaView}/>:section==='convenios-simulator'&&canSimulate?<PromotionSimulator/>:inConvenios&&canUseConvenios?<ConveniosWorkspace initialOfferId={section==='convenios'&&destination?.type==='convenio'?destination.id:null} permission={session.convenios} actor={session.actor}/>:<ProductSection initialRecordId={(destination?.type==='product'&&productView==='recipes')||(destination?.type==='material'&&productView==='materials')?destination.id:null} section={productView==='development'?(canDevelop?'development':'recipes'):role==='viewer'?'recipes':productView} setSection={setProductView}/>}</div>}</div>
+ <div className="app-panel"><Announcements key={session.email||session.actor} account={session.email||session.actor} open={section==='announcements'} destinationError={destinationError} onCount={setAnnouncementCount}/>{section!=='announcements'&&<div className="announcement-module-content">{section==='forms'&&surveyEmail===session.email?<SurveyAdmin/>:section==='horeca-crm'&&canUseCrm?<HorecaCrm key={crmTarget.sequence} focusTask={crmTarget.task} focusContact={crmTarget.sequence===0&&destination?.type==='contact'?destination.id:null} focusCampaign={crmTarget.sequence===0&&destination?.type==='campaign'?destination.id:null}/>:section==='access'&&(role==='admin'||session.convenios==='operations')?<AccessSettings onLogout={logout} onUsersChange={updateAccountPermissions}/>:section==='password'&&session?.canChangePassword?<AccountPassword onLogout={logout}/>:section==='horeca'&&canUseHoreca?<HorecaSection canUseCrm={canUseCrm} request={horecaRequest} onViewChange={setHorecaView}/>:section==='convenios-simulator'&&canSimulate?<PromotionSimulator/>:inConvenios&&canUseConvenios?<ConveniosWorkspace key={destination?.noticeId} initialInternal={destination?.internal} initialVersion={destination?.version} initialOfferId={section==='convenios'&&destination?.type==='convenio'?destination.id:null} permission={session.convenios} actor={session.actor}/>:<ProductSection initialRecordId={(destination?.type==='product'&&productView==='recipes')||(destination?.type==='material'&&productView==='materials')?destination.id:null} section={productView==='development'?(canDevelop?'development':'recipes'):role==='viewer'?'recipes':productView} setSection={setProductView}/>}</div>}</div>
  <Profile session={session} logout={logout} password={()=>setSection("password")}/>
- {canUseCrm&&<CrmNotifications key={session.email} email={session.email} onOpen={openCrm}/>}
+ {(canUseCrm||canUseConvenios)&&<CrmNotifications key={session.email} email={session.email} crm={canUseCrm} offers={canUseConvenios} onOpen={openCrm} onOffer={item=>{
+  setDestination({type:'convenio',id:item.offerId,internal:!item.active,version:item.version,noticeId:item.id+Date.now()});
+  setSection('convenios');setConveniosOpen(true);setSettingsOpen(false);setHorecaOpen(false);
+ }}/>}
  </>}
  </div>;
 }

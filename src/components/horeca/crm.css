@@ -131,3 +131,8 @@
 .crm-alert-banner { display:flex; align-items:flex-start; gap:8px; border-left:4px solid #ad5728; }
 .crm-alert-banner>div { flex:1; display:grid; gap:3px; }
 .crm-alert-banner>div button { justify-self:start; color:#963e15; text-decoration:underline; }
+@keyframes brain-ring {0%,100%{transform:rotate(0)}25%{transform:rotate(22deg)}75%{transform:rotate(-22deg)}}
+@media (prefers-reduced-motion:no-preference){.crm-bell .brain-ring{animation:brain-ring .22s ease-in-out 7;transform-origin:50% 10%}}
+.crm-alert-list,.crm-alert-banner{overflow-wrap:anywhere;width:min(340px,calc(100vw - 76px))}
+.crm-alert-banner span{display:-webkit-box;-webkit-line-clamp:4;-webkit-box-orient:vertical;overflow:hidden}
+.crm-alert-list .crm-quiet{display:flex;align-items:center;gap:6px;color:#a04110}

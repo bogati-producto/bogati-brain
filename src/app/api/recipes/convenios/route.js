@@ -1,3 +1,17 @@
+import {after} from 'next/server.js';
+import {inbox} from '../../../../lib/convenio-alerts.mjs';
+import {registerPush,pushKey,dispatchNotice} from '../../../../lib/convenio-push.mjs';
+
+let cache;
+async function noticeRows(){
+ if(!cache||cache.until<Date.now()){
+  const store=openConvenioStore();
+  const pending=Promise.resolve().then(()=>store.notices()).finally(()=>store.close?.());
+  cache={until:Date.now()+30000,pending};
+  pending.catch(()=>{if(cache?.pending===pending)cache=null});
+ }
+ return cache.pending;
+}
 import {currentAccess} from '../../../../lib/recipe-access-provider.mjs';
 import {recipeSession,sameOrigin} from '../../../../lib/recipe-auth.mjs';
 import {convenioIdentity,conveniosEnabled,currentPdvDirectory} from '../../../../lib/convenio-directory.mjs';
@@ -53,11 +67,23 @@ async function handle(request){
  let operation='convenios-load';
  try{
   if(!conveniosEnabled())throw new RecipeError('Convenios no está habilitado en este entorno.',404);
-  const session=recipeSession(request,await currentAccess());
+  if(request.method==='GET'&&new URL(request.url).searchParams.has('pushPublicKey')){
+   return Response.json({key:await pushKey()},{headers});
+  }
+  const access=await currentAccess();
+  const session=recipeSession(request,access);
   if(!session)throw new RecipeError('Ingresa para consultar Convenios.',401);
   const actor={...session,...convenioIdentity(session)};
   if(actor.convenios==='none')throw new RecipeError('Tu cuenta no tiene acceso a Convenios.',403);
   const query=new URL(request.url).searchParams;
+  if(query.has('alerts')){
+   if(request.method==='POST'){
+    if(!sameOrigin(request))throw new RecipeError('Origen no autorizado.',403);
+    await registerPush(session.userId,await recipeBody(request,4096));
+    return Response.json({ok:true},{headers});
+   }
+   return Response.json({alerts:inbox(await noticeRows(),actor),key:await pushKey().catch(()=>null)},{headers});
+  }
   if(request.method==='GET'&&query.has('costing')){
    if(actor.convenios==='pdv')throw new RecipeError('Tu cuenta solo puede consultar los beneficios de su PDV.',403);
    operation='convenios-costing';
@@ -77,7 +103,15 @@ async function handle(request){
    }
    store=openConvenioStore();
    const id=await store.change(body,actor,directory);
-   return Response.json({id,...staffView(await store.read(),actor,directory,new Date())},{headers});
+   cache=null;
+   const records=await store.read();
+   const saved=records.find(r=>r.id===id);
+   const item=saved?.notices?.[0];
+   if(item&&item.id===id+'-'+saved.revision&&saved.revision===(body.action==='create'?1:body.revision+1)){
+    const send=async()=>{try{await dispatchNotice(item,access.users)}catch{console.warn('convenios-push unavailable')}};
+    try{after(send)}catch{await send()}
+   }
+   return Response.json({id,...staffView(records,actor,directory,new Date())},{headers});
   }
   store=openConvenioStore();
   if(query.has('artwork')){

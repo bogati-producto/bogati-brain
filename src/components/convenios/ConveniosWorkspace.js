@@ -354,8 +354,8 @@ function ManageOffer({record,action,busy,error,onClose,onAction}){
  </QuickDialog>;
 }
 
-export default function ConveniosWorkspace({permission,actor,initialOfferId}){
- const [data,setData]=useState(null),[selected,setSelected]=useState(initialOfferId?{id:initialOfferId,view:'active'}:null),[query,setQuery]=useState('');
+export default function ConveniosWorkspace({permission,actor,initialOfferId,initialInternal=false,initialVersion}){
+ const [data,setData]=useState(null),[selected,setSelected]=useState(initialOfferId?{id:initialOfferId,version:initialVersion,view:initialInternal?'staff':'active'}:null),[query,setQuery]=useState('');
  const [preview,setPreview]=useState(false);
  const [replicating,setReplicating]=useState(false);
  const [management,setManagement]=useState('');
@@ -438,6 +438,7 @@ export default function ConveniosWorkspace({permission,actor,initialOfferId}){
    const target=body.action==='editCheckoutGuide'?publishedStaffRecord:staffRecord||(body.action==='archive'?manageRecord:null);
    const {id,...result}=await request({method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({...body,id:target?.id,revision:target?.revision})});
    receive(result);
+   window.dispatchEvent(new Event("convenios:changed"));
    if(body.action==='editCheckoutGuide')setEditingGuide(false);
    else setSelected(body.action==='delete'?null:{id});
    setReplicating(false);

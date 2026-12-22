@@ -1,3 +1,4 @@
+import {makeNotice} from './convenio-alerts.mjs';
 import {randomUUID} from 'node:crypto';
 import {RecipeError,convenioCodeConflict} from './recipe-errors.mjs';
 import {validateRecipePhoto} from './recipe-photo.mjs';
@@ -327,12 +328,14 @@ export function changeOffer(record,body,actor,pdvs,now=new Date()){
  next.revision++;
  next.updatedAt=at;
  next.activity.unshift({action:body.action==='create'&&body.submitNow===true?'submit':body.action,version:guideEdit?.version??latest(next).number,at,actor:actor.email,note,pdvIds:eventPdvs,...(guideEdit?{changes:guideEdit.changes}:{})});
+ const notice=makeNotice(next);
+ if(notice)next.notices=[notice,...(next.notices||[])].slice(0,50);
  return next;
 }
 
 export function staffOffers(records,actor){
  return records.filter(record=>owner(record,actor)).map(record=>{
-  const {versions,...rest}=record;
+  const {versions,...rest}=record;delete rest.notices;
   const current=versions.at(-1);
   const publishedGuide=actor.convenios==='coordinator'?versions.filter(version=>version.confirmations.length>0).map(({number,details})=>({number,checkoutGuide:details.checkoutGuide||'',artwork:Boolean(details.artwork),benefits:details.benefits.map(({title,instructions,emoji})=>({title,instructions,emoji}))})):undefined;
   return {...rest,current:{...current,details:{...current.details,requester:record.author}},hasPublished:versions.some(version=>version.confirmations.length>0),...(publishedGuide?{publishedGuide}:{})};

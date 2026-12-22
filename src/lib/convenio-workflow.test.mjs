@@ -1,3 +1,4 @@
+import {inbox} from './convenio-alerts.mjs';
 import assert from 'node:assert/strict';
 import {mkdtempSync,rmSync,writeFileSync} from 'node:fs';
 import {tmpdir} from 'node:os';
@@ -495,6 +496,19 @@ async function verifyPdvAccess(storage){
     table.set(id,{...change,id});
     return Response.json([{id}]);
    };
+   const {settingsId}=await import('./convenio-push-store.mjs');
+   const published=await (await GET(request('convenios?pushPublicKey=1'))).json();
+   assert.deepEqual(Object.keys(published),['key']);
+   assert.equal(published.key,offers.get(settingsId).value.keys.publicKey);
+   const subscription={endpoint:'https://fcm.googleapis.com/fcm/send/fake',keys:{auth:'a'.repeat(22),p256dh:published.key}};
+   const enroll=remove=>POST(request('convenios?alerts=1',author,{subscription,remove}));
+   assert.equal((await enroll(false)).status,200);
+   assert.equal(Object.keys(offers.get(settingsId).value.devices).length,1);
+   const response=await call(product);
+   assert.equal(response.status,200);
+   assert.ok(!(await response.text()).includes(offers.get(settingsId).value.keys.privateKey));
+   assert.equal((await enroll(true)).status,200);
+   assert.equal(Object.keys(offers.get(settingsId).value.devices).length,0);
   }else{
    writeFileSync(env.BOGATI_PDV_DIRECTORY,source);
    writeFileSync(env.RECIPE_ACCESS_FILE,JSON.stringify(access));
@@ -693,3 +707,66 @@ async function verifyPdvAccess(storage){
 
 test('Local accounts see only confirmed offers for their linked PDV, including national promotions',()=>verifyPdvAccess('sqlite'));
 test('Production Supabase keeps approval, account scope and optimistic revisions',()=>verifyPdvAccess('supabase'));
+
+test('Campana de Convenios por rol y PDV, sin aviso de envío a TI',()=>{
+ const now=new Date('2026-12-08T16:00:00Z');
+ let record=changeOffer(null,{action:'create',submitNow:true,details:promo},author,directory,now);
+ const notices=user=>inbox([record],user);
+ const apply=(action,fields={})=>record=changeOffer(record,{action,revision:record.revision,...fields},product,directory,now);
+ assert.equal(notices(product).length,1);
+ assert.equal(notices(author).length,0);
+ const submitted=record;
+ apply('return',{note:'Cambiar fecha'});
+ assert.match(notices(author)[0].contact,/Cambiar fecha/);
+ record=submitted;
+ apply('approve');
+ assert.equal(notices(author).length,1);
+ const approved=record.notices;
+ apply('sent');
+ assert.deepEqual(record.notices,approved);
+ const local=branch(colon,'local@example.com');
+ assert.equal(notices(local).length,0);
+ apply('confirm',{pdvIds:[colon.id,chillogallo.id]});
+ assert.equal(notices(author).length,2);
+ assert.equal(notices(local).length,1);
+ assert.equal(notices(branch({id:'otro'},'otro@example.com')).length,0);
+ for(const storeRole of ['zonal','manager']){
+  const user={storeRole,convenios:'operations',storeIds:promo.pdvIds};
+  assert.equal(notices(user).length,1);
+  assert.match(notices(user)[0].contact,/2 PDV/);
+  assert.equal(notices({...user,storeIds:['otro']}).length,0);
+ }
+ assert.equal(notices({...author,email:'otro@example.com'}).length,0);
+ assert.ok(!JSON.stringify(notices(local)).includes(author.email));
+ record=submitted;
+ apply('approve');apply('sent');apply('confirm',{pdvIds:[colon.id]});
+ assert.equal(notices(branch(chillogallo,'otro@example.com')).length,0);
+});
+
+test('Web Push envía solo a dispositivos asignados y retira los caducados',async t=>{
+ const {registerPush,dispatchNotice}=await import('./convenio-push.mjs');
+ const {default:push}=await import('web-push');
+ const temp=mkdtempSync(path.join(tmpdir(),'brain-push-'));
+ const keys=push.generateVAPIDKeys();
+ const env={BOGATI_PUSH_FILE:path.join(temp,'push.db'),BOGATI_PDV_DIRECTORY:path.join(temp,'directory'),BOGATI_PUSH_PUBLIC_KEY:keys.publicKey,BOGATI_PUSH_PRIVATE_KEY:keys.privateKey};
+ writeFileSync(env.BOGATI_PDV_DIRECTORY,'');
+ for(const [key,value] of Object.entries(env)){
+  const prev=process.env[key];process.env[key]=value;
+  t.after(()=>{if(prev===undefined)delete process.env[key];else process.env[key]=prev});
+ }
+ t.after(()=>rmSync(temp,{recursive:true,force:true}));
+ const users=[branch(colon,'local@test'),branch(chillogallo,'otro@test'),author];
+ const sub=id=>({endpoint:'https://fcm.googleapis.com/fcm/send/'+id,keys:{auth:'a'.repeat(22),p256dh:keys.publicKey}});
+ await assert.rejects(registerPush('a',{subscription:{...sub('a'),endpoint:'https://example.org'}}));
+ for(const u of users)await registerPush(u.id,{subscription:sub(u.id)});
+ const send=t.mock.method(push,'sendNotification',async subscription=>{
+  if(subscription.endpoint===sub(author.id).endpoint)throw Object.assign(Error(),{statusCode:410});
+ });
+ const item={action:'confirm',id:'n1',author:author.email,pdvIds:[colon.id],periods:[]};
+ await dispatchNotice(item,users);
+ assert.equal(send.mock.calls.length,2);
+ await dispatchNotice(item,users);
+ assert.equal(send.mock.calls.length,3);
+ assert.equal(send.mock.calls[2].arguments[0].endpoint,sub(colon.id).endpoint);
+ assert.deepEqual(JSON.parse(send.mock.calls[2].arguments[1]),{id:'n1'});
+});
