@@ -1,3 +1,4 @@
+import {publishBatch} from '../../../lib/recipe-publication.mjs';
 import {viewerCatalog} from '../../../lib/recipe-workflow.mjs';
 import {cloudEnabled,cloudRead,cloudCommit} from '../../../lib/recipe-cloud.mjs';
 import {currentAccess} from '../../../lib/recipe-access-provider.mjs';
@@ -5,7 +6,8 @@ import {applyRecipeAction} from '../../../lib/recipe-actions.mjs';
 import {localRecipeCatalog,readRecipeCatalog} from '../../../lib/recipe-catalog-provider.mjs';
 import {recipeEditor,recipeSession,sameOrigin} from '../../../lib/recipe-auth.mjs';
 import {RecipeError,recipeBody,recipeFailure} from '../../../lib/recipe-errors.mjs';
-import {canExportRecipes} from '../../../lib/recipe-export-access.mjs';
+import {managesRecipeExports,canExportRecipes} from '../../../lib/recipe-export-access.mjs';
+export const maxDuration=60;
 export const runtime='nodejs';
 export const dynamic='force-dynamic';
 export async function GET(req){
@@ -33,7 +35,10 @@ export async function POST(req){
  if(action?.type==='publishRecipe')operation='publish';
  if(action?.type==='submitRecipe')operation='submit-review';
  const capabilities={editor:true,canExportRecipes:canExportRecipes(recipeSession(req,access),access)};
- if(cloudEnabled()){const record=await cloudRead('catalog');if(record.value.revision!==revision)throw new RecipeError('Los datos cambiaron. Actualiza antes de reintentar.',409);const next=applyRecipeAction(record.value,action,actor);await cloudCommit('catalog',record.revision,next);return Response.json({state:next,...capabilities,storage:'supabase'},{headers:{'Cache-Control':'no-store'}});}
+ if(cloudEnabled()){const record=await cloudRead('catalog');if(record.value.revision!==revision)throw new RecipeError('Los datos cambiaron. Actualiza antes de reintentar.',409);
+  const batch=action?.type==='publishCatalog';
+  if(batch&&!managesRecipeExports(recipeSession(req,access)))throw new RecipeError('Solo Producto puede publicar en lote.',403);
+  const next=batch?publishBatch(record.value,action.steps,actor):applyRecipeAction(record.value,action,actor);await cloudCommit('catalog',record.revision,next);return Response.json({state:next,...capabilities,storage:'supabase'},{headers:{'Cache-Control':'no-store'}});}
  db=localRecipeCatalog();return Response.json({state:db.change(action,actor,revision),...capabilities,storage:'local-server'},{headers:{'Cache-Control':'no-store'}});
  }catch(error){return recipeFailure(error,operation);}finally{db?.close();}
 }

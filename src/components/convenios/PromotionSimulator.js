@@ -1,9 +1,10 @@
 import {useRef,useState} from 'react';
-import {ChevronDown,MapPin,Plus,Search,Trash2} from 'lucide-react';
+import {Plus,Search,Trash2} from 'lucide-react';
 import {campaignMoney,offersSaleMode,saleModes,simulationTotals} from '../../lib/convenio-costing.mjs';
 import {searchable} from '../../lib/convenio-display.mjs';
 import {RefreshCosts,useCampaignProducts} from './CampaignCosting';
 import './convenios.css';
+import {SalesSettings,useMarket,MarketHeader,MarketTables,Projection} from './Market';
 
 const money=value=>value==null?'—':campaignMoney.format(value);
 const percent=value=>value==null?'—':value.toLocaleString('es-EC',{maximumFractionDigits:1})+' %';
@@ -41,8 +42,14 @@ function Comparison({result,priceEntered,invalidPrice}){
  </section>;
 }
 
+export function CommercialSettings(){
+ const {products,error}=useCampaignProducts(true);
+ return error?<p role="alert">{error}</p>:<SalesSettings products={products}/>;
+}
+
 export default function PromotionSimulator(){
  const {products,loading,error,retry}=useCampaignProducts(true);
+ const market=useMarket(products);
  const [items,setItems]=useState([]);
  const [query,setQuery]=useState('');
  const [price,setPrice]=useState('');
@@ -74,10 +81,6 @@ export default function PromotionSimulator(){
     <h1>Simulador de promociones</h1>
     <p className="cv-subtitle">Combina productos y prueba cuánto ganaría el PDV con distintos precios.</p>
    </div>
-   <div className="cv-simulation-city">
-    <button type="button" className="cv-button" disabled aria-describedby="simulation-city-note"><MapPin size={16}/>Ciudad<ChevronDown size={14}/></button>
-    <small id="simulation-city-note" className="cv-muted">Próximamente · Ventas por ciudad</small>
-   </div>
   </header>
   <div className="cv-simulation-layout">
    <section className="cv-panel cv-simulation-inputs" aria-labelledby="simulation-products">
@@ -97,6 +100,10 @@ export default function PromotionSimulator(){
        return <div className="cv-simulation-item" key={item.key}>
         <div className="cv-simulation-product">
          <strong>{name}</strong>
+         {[market.stats,market.other].map((g,i)=>{
+          const p=g?.products.get(name);
+          return p?<small key={i}>{market.other?(i?'B · ':'A · '):''}#{p.rank} en unidades · {p.units} uds. · {money(p.sales/100/p.units)} en promedio</small>:null;
+         })}
          <small>PVP {money(row.pvp)} · Costo {money(row.cost)} por unidad</small>
          {row.cost==null&&<small className="cv-simulation-loss">{saleModes[item.presentation]} · {row.issue||'Costo pendiente en Producto'}</small>}
          {row.available!==false&&row.pvp==null&&<small>{saleModes[item.presentation]} · PVP pendiente en Producto</small>}
@@ -118,5 +125,8 @@ export default function PromotionSimulator(){
    </section>
    <Comparison result={result} priceEntered={priceEntered} invalidPrice={invalidPrice}/>
   </div>
+  <Projection result={result}/>
+  <MarketHeader market={market}/>
+  <MarketTables market={market} items={items} add={addProduct}/>
  </section>;
 }

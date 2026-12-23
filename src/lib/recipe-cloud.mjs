@@ -24,6 +24,13 @@ export async function supabaseRows(table,query,{method='GET',body,fetcher=fetch,
  return response.json();
 }
 const call=(query,method,body,fetcher)=>supabaseRows('producto_store',query,{method,body,fetcher});
-export async function cloudRead(id,fetcher){const rows=await call('id=eq.'+id+'&select=revision,value','GET',undefined,fetcher);if(!rows[0])throw new RecipeError('Falta migrar los datos de Producto a Supabase.',503,'supabase_data_missing');return rows[0];}
-export async function cloudCommit(id,revision,value,fetcher){const rows=await call('id=eq.'+id+'&revision=eq.'+revision,'PATCH',{value,revision:revision+1,updated_at:new Date().toISOString()},fetcher);if(rows.length!==1)throw new RecipeError('Otra persona guardó cambios. Actualiza antes de volver a intentar.',409);return rows[0];}
+let catalogCache;
+export async function cloudRead(id,fetcher){
+ if(id==='catalog'&&!fetcher&&catalogCache){
+  const current=catalogCache;
+  const [head]=await call('id=eq.catalog&select=revision','GET');
+  if(head?.revision===current.revision)return structuredClone(current);
+ }
+ const rows=await call('id=eq.'+id+'&select=revision,value','GET',undefined,fetcher);if(!rows[0])throw new RecipeError('Falta migrar los datos de Producto a Supabase.',503,'supabase_data_missing');if(id==='catalog'&&!fetcher)catalogCache=structuredClone(rows[0]);return rows[0];}
+export async function cloudCommit(id,revision,value,fetcher){const rows=await call('id=eq.'+id+'&revision=eq.'+revision+'&select=id,revision','PATCH',{value,revision:revision+1,updated_at:new Date().toISOString()},fetcher);if(rows.length!==1)throw new RecipeError('Otra persona guardó cambios. Actualiza antes de volver a intentar.',409);return rows[0];}
 export async function cloudInitialize(catalog,access){return call('','POST',[{id:'catalog',revision:0,value:catalog},{id:'access',revision:0,value:access}]);}

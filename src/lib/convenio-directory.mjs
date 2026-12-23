@@ -1,4 +1,4 @@
-import {existsSync,readFileSync} from 'node:fs';
+import {existsSync,readFileSync,writeFileSync,renameSync} from 'node:fs';
 import {cloudEnabled,supabaseRows} from './recipe-cloud.mjs';
 import {RecipeError} from './recipe-errors.mjs';
 
@@ -40,15 +40,47 @@ function parseDirectory(source){
  return [...locations.values()].sort((a,b)=>a.name.localeCompare(b.name,'es'));
 }
 
-export function pdvDirectory(){return parseDirectory(readFileSync(directoryFile(),'utf8'));}
 
-export async function currentPdvDirectory(){
- if(!cloudEnabled())return pdvDirectory();
+const overrides=()=>directoryFile()+'.json';
+export function pdvDirectory(all=false){
+ const data=existsSync(overrides())?JSON.parse(readFileSync(overrides(),'utf8')):parseDirectory(readFileSync(directoryFile(),'utf8'));
+ return data.filter(p=>all||!p.inactive);
+}
+export async function savePlace(user,body){
+ if(user?.email!==master||user.role!=='admin')throw new RecipeError('Solo Producto gestiona locales.',403);
+ const [row]=cloudEnabled()?await supabaseRows('convenios_store','id=eq.directory&select=revision,value'):[];
+ if(cloudEnabled()&&!row)throw new RecipeError('Directorio no disponible.',503);
+ const list=row?(row.value.places||parseDirectory(row.value.source)):pdvDirectory(true);
+ const fields={};
+ for(const key of ['name','city','province','erp','format','opening']){
+  const value=body[key]??'';
+  if(typeof value!=='string'||value.length>120)throw new RecipeError('Revisa los datos del PDV.');
+  fields[key]=value.trim().replace(/\s+/g,' ');
+ }
+ fields.name=fields.name.toUpperCase();
+ const id=body.id||pdvId(fields.name);
+ const old=list.find(p=>p.id===id);
+ if(!pdvId(fields.name)||body.id&&!old)throw new RecipeError('Revisa el nombre del PDV.');
+ if(!body.id&&old||list.some(p=>p.id!==id&&(pdvId(p.name)===pdvId(fields.name)||fields.erp&&fields.erp===p.erp)))throw new RecipeError('Ya existe ese nombre o código ERP.',409);
+ const place={...fields,id,inactive:body.inactive===true};
+ if(old)Object.assign(old,place);else list.push(place);
+ if(row){
+  const saved=await supabaseRows('convenios_store','id=eq.directory&revision=eq.'+row.revision+'&select=id',{method:'PATCH',body:{revision:row.revision+1,value:{...row.value,places:list}}});
+  if(!saved.length)throw new RecipeError('Actualiza el directorio antes de guardar.',409);
+ }else{
+  writeFileSync(overrides()+'.tmp',JSON.stringify(list));renameSync(overrides()+'.tmp',overrides());
+ }
+ return list;
+}
+
+
+export async function currentPdvDirectory(all=false){
+ if(!cloudEnabled())return pdvDirectory(all);
  const [row]=await supabaseRows('convenios_store','id=eq.directory&select=value');
  if(typeof row?.value?.source!=='string'||!row.value.source.trim()){
   throw new RecipeError('Falta cargar el directorio de PDV en Supabase.',503,'convenios_directory_missing');
  }
- return parseDirectory(row.value.source);
+ return (row.value.places||parseDirectory(row.value.source)).filter(p=>all||!p.inactive);
 }
 
 export function convenioIdentity(account){

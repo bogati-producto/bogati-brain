@@ -122,7 +122,7 @@ function RecipeDownloadHistory(){
    <div className="access-table"><table><thead><tr><th>Fecha y hora</th><th>Cuenta</th><th>Descarga</th><th>Recetas</th></tr></thead>
     <tbody>{page.events.map(event=><tr key={event.id}>
      <td>{new Date(event.at).toLocaleString('es-EC',{timeZone:'America/Guayaquil'})}</td><td>{event.name||event.email}</td>
-     <td>{event.scope==='all'?'Catálogo completo':event.scope==='pickup'?<details><summary>LDM Pickup</summary>{event.recipeNames?.join(', ')}</details>:event.recipeName}</td><td>{event.count}</td>
+     <td>{event.scope==='all'?'Catálogo completo':['pickup','margins'].includes(event.scope)?<details><summary>{event.scope==='pickup'?'LDM Pickup':'Márgenes'}</summary>{event.recipeNames?.join(', ')}</details>:event.recipeName}</td><td>{event.count}</td>
     </tr>)}</tbody>
    </table></div>
    <div className="access-editor-actions">
@@ -286,7 +286,7 @@ export default function AccessSettings({onLogout,onUsersChange}){
   {error&&<p className="access-error" role="alert">{error}</p>}
   {users==null?(error?<button type="button" className="access-secondary" onClick={()=>setRetry(value=>value+1)}>Reintentar</button>:<p role="status" className="access-help">Cargando usuarios…</p>)
    :users.length===0&&!pdvs?<p className="access-empty">Todavía no hay usuarios con correo registrado.</p>
-   :<Directory {...{readOnly,zones,setZones,setError,setNotice}} tab={directoryKey} setTab={setDirectoryKey} users={users} pdvs={pdvs} managesExports={managesExports} open={open} busy={busy} historyOpen={historyOpen} setHistoryOpen={setHistoryOpen}/>}
+   :<Directory setPdvs={setPdvs} {...{readOnly,zones,setZones,setError,setNotice}} tab={directoryKey} setTab={setDirectoryKey} users={users} pdvs={pdvs} managesExports={managesExports} open={open} busy={busy} historyOpen={historyOpen} setHistoryOpen={setHistoryOpen}/>}
  </section>;
 }
 
@@ -306,9 +306,18 @@ export function Profile({session,logout,password}){
  return <details ref={menu} className="identity-menu"><summary aria-label="Mi perfil" title={session.name||session.email}><Avatar user={session}/></summary><div><strong>{session.name||'Nombre pendiente'}</strong><small>{session.email}</small>{session.canChangePassword&&<button onClick={()=>{menu.current.open=false;password()}}>Cambiar contraseña</button>}<button onClick={logout}>Cerrar sesión</button></div></details>
 }
 
-function Directory({readOnly,zones,setZones,setError,setNotice,tab,setTab,users,pdvs,managesExports,open,busy,historyOpen,setHistoryOpen}){
+function Directory({setPdvs,readOnly,zones,setZones,setError,setNotice,tab,setTab,users,pdvs,managesExports,open,busy,historyOpen,setHistoryOpen}){
  const [q,search]=useState(''),[filter,setFilter]=useState(''),[page,setPage]=useState(0);
  const [draft,setDraft]=useState(null),[saving,saveBusy]=useState(false);
+
+ const [place,modify]=useState(null);
+ async function savePlace(e){
+  e.preventDefault();saveBusy(true);setError('');
+  try{
+   const result=await accessRequest({...place,action:'savePlace'});
+   setPdvs(result.pdvs);modify(null);search(place.name.trim());setPage(0);setFilter('');setNotice('Directorio actualizado.');
+  }catch(err){setError(err.message)}finally{saveBusy(false)}
+ }
  async function saveZones(){
   saveBusy(true);setError('');
   try{const result=await accessRequest({action:'setZones',zones:draft});setZones(result.zones);setDraft(null);setNotice('Zonas actualizadas. Las asignaciones personales se conservan.');}
@@ -331,11 +340,16 @@ function Directory({readOnly,zones,setZones,setError,setNotice,tab,setTab,users,
  <div className="identity-tabs">{[...(readOnly?[]:[['team','Equipo interno']]),...(pdvs?[['stores','Puntos de venta']]:[]),...(managesExports?[['audit','Auditoría']]:[])].map(([key,label])=><button key={key} aria-pressed={tab===key} onClick={()=>{setTab(key);setHistoryOpen(key==='audit');search('');setPage(0);setFilter('');}}>{label}</button>)}</div>
  {audit?<><h2><History size={17}/> Descargas de recetas</h2>{historyOpen&&<RecipeDownloadHistory/>}</>:<>
  <div className="identity-stats">{stats.map(([value,label])=><span key={label}><b>{value}</b> {label}</span>)}</div>
- {stores&&managesExports&&<div className="identity-tools">{draft?<><button disabled={saving} onClick={()=>setDraft(null)}>Cancelar</button><button disabled={saving} onClick={saveZones}>Guardar zonas</button></>:<button onClick={()=>setDraft({})}>Editar zonas</button>}</div>}
+ {stores&&managesExports&&place&&<form className="access-form-section" onSubmit={savePlace}>
+ <h2>{place.id?'Editar punto de venta':'Añadir punto de venta'}</h2>
+ <div className="identity-tools" style={{flexWrap:'wrap'}}>{Object.entries({name:'Nombre del PDV *',province:'Provincia',city:'Ciudad',erp:'Código ERP',format:'Formato',opening:'Fecha de apertura'}).map(([k,label])=><label key={k}>{label}<br/><input type={k==='opening'?'date':'text'} maxLength={120} required={k==='name'} value={place[k]||''} onChange={e=>modify({...place,[k]:e.target.value})}/></label>)}</div>
+ {place.id&&<label><input type="checkbox" checked={!!place.inactive} onChange={e=>modify({...place,inactive:e.target.checked})}/> Inactivo · conservar historial</label>}
+ <div className="identity-tools"><button type="button" onClick={()=>modify(null)}>Cancelar</button><button disabled={saving}>Guardar punto de venta</button></div></form>}
+ {stores&&managesExports&&<div className="identity-tools"><button onClick={()=>modify({})}>＋ Añadir punto de venta</button>{draft?<><button disabled={saving} onClick={()=>setDraft(null)}>Cancelar</button><button disabled={saving} onClick={saveZones}>Guardar zonas</button></>:<button onClick={()=>setDraft({})}>Editar zonas</button>}</div>}
  <div className="identity-tools"><input type="search" value={q} aria-label="Buscar cuentas" placeholder={stores?'Buscar PDV, ciudad, provincia o correo':'Buscar nombre, correo o teléfono'} onChange={e=>{search(e.target.value);setPage(0);}}/><select aria-label="Filtrar cuentas" value={filter} onChange={e=>{setFilter(e.target.value);setPage(0);}}><option value="">Todos</option>{stores?<><option value="missing">Sin cuenta</option><option value="assigned">Con cuenta</option></>:<><option value="admin">Producto · Edición</option><option value="viewer">Producto · Consulta</option></>}</select></div>
  <div className="access-table identity-table"><table><thead><tr><th>{stores?'Punto de venta':'Usuario'}</th><th>Último ingreso</th><th>{stores?'Ciudad':'Producto'}</th>{!stores&&<th>Horeca</th>}{pdvs&&<th>Convenios</th>}{!readOnly&&<th>Anuncios</th>}<th>{readOnly?'Teléfono':'Acciones'}</th></tr></thead>
  <tbody>{rows.slice(index*25,index*25+25).map(user=><tr key={user.id||user.pdvId}>
- <th scope="row"><div className="identity-row"><Avatar user={{...user,name:user.label,convenios:stores?'pdv':user.convenios}}/><div>{user.label}<small>{!user.id?'Sin cuenta':user.storeRole?(user.storeRole==='manager'?'Gestor':'Supervisor zonal')+' · '+user.storeIds.length+' PDV · '+user.email:user.name||stores?user.email:'Nombre pendiente'}</small></div></div></th>
+ <th scope="row"><div className="identity-row"><Avatar user={{...user,name:user.label,convenios:stores?'pdv':user.convenios}}/><div>{user.label}{stores&&managesExports&&user.place&&<button className="access-icon" title="Editar punto de venta" onClick={()=>{modify(user.place);document.querySelector('.identity-tabs')?.scrollIntoView()}}><Pencil size={14}/></button>}{user.place?.inactive&&<small>Inactivo</small>}<small>{!user.id?'Sin cuenta':user.storeRole?(user.storeRole==='manager'?'Gestor':'Supervisor zonal')+' · '+user.storeIds.length+' PDV · '+user.email:user.name||stores?user.email:'Nombre pendiente'}</small></div></div></th>
  <td>{user.lastLoginAt?<time dateTime={user.lastLoginAt}>{date.format(Date.parse(user.lastLoginAt))}</time>:user.createdAt?'Nunca ingresó':user.id?'Sin registro':'—'}</td>
  <td>{stores?<div>{user.place?.city}{draft?<select disabled={saving} aria-label={'Zona de '+user.label} value={draft[user.pdvId]??zones[user.pdvId]??''} onChange={e=>setDraft({...draft,[user.pdvId]:e.target.value})}><ZoneOptions/></select>:<small> · {zones[user.pdvId]?'Zona '+zones[user.pdvId]:'Sin zona'}</small>}</div>:<span className={'access-role '+user.role}>{roleLabels[user.role]}</span>}</td>
  {!stores&&<td>{horecaLabels[user.horeca||'none']}</td>}

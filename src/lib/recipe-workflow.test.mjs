@@ -174,3 +174,25 @@ test('pack creation validates packaging and is reusable',()=>{
  assert.equal(state.packs.length,2);
  assert.throws(()=>act(state,{type:'createRecipePack',name:'Wrong',items:[{materialId:'milk',quantity:1}]}),/empaques/);
 });
+
+test('franchise report exports selected sale modes with VAT, adjustment and missing prices',async()=>{
+ const {marginWorkbook}=await import('./recipe-export.mjs');
+ const {default:ExcelJS}=await import('exceljs');
+ const state=seed();
+ const product={...draft(),costErrorPercent:5,packIds:{servir:null,pickup:'p'},availableSaleModes:['servir','pickup'],
+  ingredients:[{materialId:'milk',quantity:10,unit:'g',name:'Leche'}],
+  marketPrices:{'EC::':{modes:{servir:{pvp:2.3,priceIncludesTax:true,taxRate:15}}}}};
+ const book=new ExcelJS.Workbook();
+ await book.xlsx.load(await marginWorkbook(state,[product]));
+ const [page,guide]=book.worksheets;
+ assert.equal(book.worksheets.length,2);
+ assert.equal(page.rowCount,3);
+ assert.equal(page.getCell('E2').value,.05);
+ assert.ok(Math.abs(page.getCell('F2').value-.105)<1e-8);
+ assert.equal(page.getCell('D2').result,2);
+ assert.ok(Math.abs(page.getCell('G2').result-1.895)<1e-8);
+ assert.ok(Math.abs(page.getCell('H2').result-.9475)<1e-8);
+ assert.equal(page.getCell('H3').value,null);
+ assert.match(page.getCell('I3').value,/Precio/);
+ assert.match(guide.getCell('B3').value,/15 %/);
+});

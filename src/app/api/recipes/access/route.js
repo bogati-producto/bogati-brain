@@ -2,7 +2,7 @@ import {changeAccessRecord,currentAccess} from '../../../../lib/recipe-access-pr
 import {loginAllowed,recipeSession,sameOrigin} from '../../../../lib/recipe-auth.mjs';
 import {changeRecipeUsers,publicUsers} from '../../../../lib/recipe-users.mjs';
 import {recipeBody,recipeFailure,RecipeError} from '../../../../lib/recipe-errors.mjs';
-import {conveniosEnabled,currentPdvDirectory,pdvDirectory} from '../../../../lib/convenio-directory.mjs';
+import {savePlace,conveniosEnabled,currentPdvDirectory,pdvDirectory} from '../../../../lib/convenio-directory.mjs';
 import {cloudEnabled} from '../../../../lib/recipe-cloud.mjs';
 import {managesRecipeExports} from '../../../../lib/recipe-export-access.mjs';
 
@@ -30,7 +30,7 @@ export async function GET(req){
    return Response.json({users,pdvs,readOnly:true,zones:zonesFor(access,pdvs)},{headers});
   }
   if(session?.role!=='admin')throw new RecipeError('Solo Edición puede administrar usuarios.',403);
-  return Response.json({users:publicUsers(access),zones:access.zones||{},managesRecipeExports:managesRecipeExports(session),...(conveniosEnabled()?{pdvs:await currentPdvDirectory()}:{})},{headers});
+  return Response.json({users:publicUsers(access),zones:access.zones||{},managesRecipeExports:managesRecipeExports(session),...(conveniosEnabled()?{pdvs:await currentPdvDirectory(managesRecipeExports(session))}:{})},{headers});
  }catch(error){return recipeFailure(error,'access-list');}
 }
 
@@ -38,6 +38,7 @@ export async function POST(req){
  try{
   if(!sameOrigin(req))throw new RecipeError('Origen no autorizado.',403);
   const body=await recipeBody(req,32000);
+  if(body.action==='savePlace')return Response.json({pdvs:await savePlace(recipeSession(req,await currentAccess()),body)},{headers});
   const next=await changeAccessRecord(access=>{
    const session=recipeSession(req,access);
    if(!session)throw new RecipeError('Ingresa nuevamente para continuar.',401);
