@@ -87,6 +87,8 @@ export default function RecipeWorkspace({initialView="recipes",embedded=false,de
    if(response.status===403)setPayload(previous=>({...previous,editor:false}));
    const next=await readResponse(response);
    acceptPayload(next);
+   window.dispatchEvent(new Event('brain:catalog-updated'));
+   try{localStorage.setItem('brain:catalog-revision',String(next.state.revision));}catch{/* Storage can be disabled. */}
    if(keepOpen)return next.state;
    if(action.type==='saveRecipeDraft'){
     const created=action.id||next.state.recipes.find(recipe=>!payload.state.recipes.some(old=>old.id===recipe.id))?.id;

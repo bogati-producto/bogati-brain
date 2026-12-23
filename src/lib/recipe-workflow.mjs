@@ -71,7 +71,8 @@ export function checkoutSaleSummary(state,recipe,mode,market=recipe.market,summa
  const entry=recipe.marketPrices?.[marketPriceKey(market)]?.modes?.[source];
  const included=entry?.priceIncludesTax??recipe.priceIncludesTax;
  const ecuador=(market?.country??'EC')==='EC';
- const packDue=mode!=='servir'&&summary.packId!==null;
+ // Only infer a price from the serving price and pack when no final PVP was set.
+ const packDue=source==='servir'&&mode!=='servir'&&summary.packId!==null;
  const packPvp=summary.packId===undefined?null:summary.packPvp;
  const round=value=>Math.round(value*100)/100;
  const finalBase=base.pvp==null?null:ecuador&&included===false?round(base.pvp*1.15):base.pvp;
@@ -189,7 +190,10 @@ export function viewerCatalog(state,previewRecipe){
    const key=marketPriceKey(recipe.market);
    const entry=marketPrices[key]??{...location(recipe.market||{country:'EC'}),modes:{}};
    for(const [mode,sale] of Object.entries(bundle.sales)){
-    if(Object.hasOwn(sale,'packId')&&sale.pvp!=null)entry.modes[mode]={...entry.modes[mode],pvp:sale.pvp};
+    // Older snapshots may have added the pack to an explicit presentation price.
+    const saved=recipe.marketPrices?.[key]?.modes?.[mode];
+    const explicit=saved?.pvp!=null&&(saved.priceIncludesTax??recipe.priceIncludesTax)!==false;
+    if(!explicit&&Object.hasOwn(sale,'packId')&&sale.pvp!=null)entry.modes[mode]={...entry.modes[mode],pvp:sale.pvp};
    }
    marketPrices[key]=entry;
   }

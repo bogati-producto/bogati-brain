@@ -6,6 +6,16 @@ import {searchable} from '../../lib/convenio-display.mjs';
 export function useCampaignProducts(enabled){
  const [result,setResult]=useState({products:null,error:'',revision:-1});
  const [revision,setRevision]=useState(0);
+ useEffect(()=>{
+  const refresh=()=>setRevision(value=>value+1);
+  const onStorage=event=>{if(event.key==='brain:catalog-revision')refresh();};
+  window.addEventListener('brain:catalog-updated',refresh);
+  window.addEventListener('storage',onStorage);
+  return ()=>{
+   window.removeEventListener('brain:catalog-updated',refresh);
+   window.removeEventListener('storage',onStorage);
+  };
+ },[]);
  const loading=enabled&&result.revision!==revision;
  useEffect(()=>{
   if(!loading)return;

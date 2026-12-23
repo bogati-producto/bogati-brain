@@ -38,9 +38,9 @@ test('Convenios recomputes the presentation cost when master ingredient costs ch
  assert.ok(Math.abs(delivery(product).cost-.3)<1e-9);
  product.materials.find(item=>item.id==='milk').price=.02;
  assert.ok(Math.abs(delivery(product).cost-.4)<1e-9);
- assert.equal(delivery(product).pvp,null);
+ assert.equal(delivery(product).pvp,2.3);
  const pricedPack=price(product,id,{pvp:2,packPricing:{code:'PACK',cost:null,pvp:.4}});
- assert.equal(delivery(pricedPack).pvp,2.7);
+ assert.equal(delivery(pricedPack).pvp,2.3);
  const fallback=price(pricedPack,id,{mode:'servir',pvp:2.3,priceIncludesTax:true,taxRate:15,packId:null});
  const together=price(fallback,id,{pvp:null,packPricing:{code:'PACK',cost:null,pvp:.4}});
  assert.equal(delivery(together).pvp,2.7);
@@ -151,7 +151,7 @@ test('commercial editing invalidates a review and preserves the published PVP',(
  state=act(state,{type:'submitRecipe',id});
  state=price(state,id,{pvp:2.6});
  assert.equal(find(state,id).workflow.status,'draft');
- assert.equal(find(viewerCatalog(state),id).marketPrices['EC::'].modes.delivery.pvp,2);
+ assert.equal(find(viewerCatalog(state),id).marketPrices['EC::'].modes.delivery.pvp,2.3);
  assert.throws(()=>act(state,{type:'publishRecipe',id}),{code:'recipe_not_in_review'});
 });
 
@@ -195,4 +195,27 @@ test('franchise report exports selected sale modes with VAT, adjustment and miss
  assert.equal(page.getCell('H3').value,null);
  assert.match(page.getCell('I3').value,/Precio/);
  assert.match(guide.getCell('B3').value,/15 %/);
+});
+
+test('Banana Bogati Jr: final prices survive publishing and old pack surcharges',()=>{
+ let state=create(seed(),draft('BANANA BOGATI JR'));
+ const id=addedId(state);
+ const prices={servir:3.1,pickup:3.5,delivery:3.6};
+ for(const [mode,pvp] of Object.entries(prices)){
+  state=price(state,id,{mode,pvp,priceIncludesTax:true,taxRate:15,packId:mode==='servir'?null:'p',
+   ...(mode==='delivery'?{packPricing:{code:'P',cost:null,pvp:.5}}:{})});
+ }
+ state=activate(publish(state,id),id);
+ const modes=convenioProductSummaries(state)[0].modes;
+ const sales=find(state,id).published.sales;
+ for(const [mode,pvp] of Object.entries(prices)){
+  assert.equal(modes[mode].pvp,pvp);
+  assert.equal(sales[mode].pvp,pvp);
+  assert.ok(Math.abs(modes[mode].cost-(mode==='servir'?.1:.3))<1e-8);
+  assert.equal(sales[mode].profit,pvp/1.15-modes[mode].cost);
+ }
+ sales.delivery.pvp=4.1;
+ sales.pickup.pvp=null;
+ const visible=find(viewerCatalog(state),id).marketPrices['EC::'].modes;
+ for(const [mode,pvp] of Object.entries(prices))assert.equal(visible[mode].pvp,pvp);
 });

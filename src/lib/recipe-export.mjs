@@ -116,7 +116,7 @@ export async function marginWorkbook(state,recipes){
  const date=new Date().toLocaleDateString('es-EC',{timeZone:'America/Guayaquil'});
  for(const [title,description] of [
   ['Datos del '+date,'Valores en dólares por unidad. Filtra por presentación para comparar productos que se entregan de la misma forma.'],
-  ['Precio al público','Lo que paga el cliente final. Incluye el IVA del 15 % y el precio del pack cuando se cobra.'],
+  ['Precio al público','Lo que paga el cliente final. Incluye el IVA del 15 %. El PVP de la presentación ya incluye cualquier cobro por el pack.'],
   ['Venta sin IVA','Es el ingreso de la venta después de separar el IVA. Se calcula dividiendo el precio al público entre 1,15.'],
   ['Ajuste por error','Porcentaje que la receta reserva para variaciones de costo o merma. Ya está incluido en el costo total.'],
   ['Costo total','Lo que cuesta preparar y entregar una unidad. Incluye ingredientes, ajustes y envases de la presentación, sin duplicar materiales.'],
