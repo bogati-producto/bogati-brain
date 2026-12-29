@@ -1,5 +1,6 @@
 "use client";
 
+import {Validate} from './Pass';
 import {useEffect,useRef,useState} from 'react';
 import Image from 'next/image';
 import {Archive,ArchiveRestore,ArrowLeft,ArrowRight,Check,Copy,ExternalLink,Eye,Mail,Plus,RefreshCw,Search,Store,TicketPercent,Trash2} from 'lucide-react';
@@ -535,7 +536,7 @@ export default function ConveniosWorkspace({permission,actor,initialOfferId,init
   {selected&&<button type="button" className="cv-back" onClick={()=>pick(null)} disabled={busy}><ArrowLeft size={16}/>Volver a convenios</button>}
   <header className="cv-header">
    <div>
-    <h1>{newOffer?(selected.type==='Convenio'?'Nuevo convenio':'Nueva promoción'):details?.title||'Convenios y promociones'}</h1>
+    <h1>{newOffer?(selected.type==='Convenio'?'Nuevo convenio':'Nueva promoción'):details?.title||'Convenios y promociones'}</h1>{!selected&&(access==='pdv'||coordinator)&&<Validate cashier={access==='pdv'}/>}
     {details&&<div className="cv-subtitle">{caseType(details)}{details.partner&&searchable(details.partner)!==searchable(details.title)?' · '+details.partner:''}{staffRecord&&' · Versión '+staffRecord.current.number}</div>}
     {(newOffer||staffRecord&&!preview)&&<p className="cv-subtitle cv-requester">Solicitante · {staffRecord?.authorName||staffRecord?.author||actor}</p>}
     {staffRecord?.replicatedFrom&&!preview&&<p className="cv-subtitle">Replicada de {staffRecord.replicatedFrom.title}</p>}

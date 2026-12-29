@@ -1,3 +1,4 @@
+import {passId} from './pass-cloud.mjs'
 import {marketId} from './market-cloud.mjs';
 import {settingsId} from './convenio-push-store.mjs';
 import {DatabaseSync} from 'node:sqlite';
@@ -79,7 +80,7 @@ const cloudConvenioStore={
   }
  },
  async readOffer(id){
-  if(id===marketId||id===settingsId||!offerId(id))return null;
+  if(id===passId||id===marketId||id===settingsId||!offerId(id))return null;
   const [row]=await supabaseRows('convenios_store','id=eq.'+id+'&select=value');
   return row?.value?.deleted?null:row?.value??null;
  },
@@ -93,7 +94,7 @@ const cloudConvenioStore={
   let after='';
   for(;;){
    const cursor=after?'&id=gt.'+after:'';
-   const page=await supabaseRows('convenios_store','select=id,value&order=id.asc&limit='+limit+'&id=neq.directory&id=neq.'+settingsId+'&id=neq.'+marketId+cursor);
+   const page=await supabaseRows('convenios_store','select=id,value&order=id.asc&limit='+limit+'&id=neq.directory&id=neq.'+settingsId+'&id=neq.'+marketId+'&id=neq.'+passId+cursor);
    records.push(...page.filter(row=>!row.value.deleted).map(row=>row.value));
    if(page.length<limit)break;
    after=page.at(-1).id;

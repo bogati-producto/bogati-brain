@@ -9,6 +9,7 @@ import HorecaSection from '@/components/horeca/HorecaSection';
 import '@/components/soft-theme.css';
 import LoginForm from '@/components/LoginForm';
 import ConveniosWorkspace from '@/components/convenios/ConveniosWorkspace';
+import PassAdmin from '@/components/convenios/PassAdmin';
 import PromotionSimulator,{CommercialSettings} from '@/components/convenios/PromotionSimulator';
 import HorecaCrm from '@/components/horeca/HorecaCrm';
 import CrmNotifications from '@/components/horeca/CrmNotifications';
@@ -37,8 +38,16 @@ export default function Home(){
  function openCrm(task=null){setCrmTarget(current=>({task,sequence:current.sequence+1}));setHorecaOpen(true);setProductOpen(false);setSettingsOpen(false);setSection('horeca-crm');}
  const canUseConvenios=Boolean(session?.convenios&&session.convenios!=='none');
  const canSimulate=canUseConvenios&&session.convenios!=='pdv';
- const inConvenios=section==='convenios'||section==='convenios-simulator';
+ const inConvenios=section==='pass'||section==='convenios'||section==='convenios-simulator';
  const [conveniosOpen,setConveniosOpen]=useState(false);
+ const [passEmail,setPassEmail]=useState('');
+ const canPass=canUseConvenios&&(session.convenios!=='author'||!!session.email&&passEmail===session.email);
+ useEffect(()=>{
+  if(!conveniosOpen||session?.convenios!=='author')return;
+  let valid=true;
+  fetch('/api/recipes/pass',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({op:'permission'})}).then(r=>r.json()).then(x=>{if(valid)setPassEmail(x.allowed?session.email:'')}).catch(()=>{if(valid)setPassEmail('')});
+  return ()=>{valid=false};
+ },[session,conveniosOpen]);
  const [settingsOpen,setSettingsOpen]=useState(false);
  const [horecaOpen,setHorecaOpen]=useState(false),[horecaView,setHorecaView]=useState('quote'),[horecaRequest,setHorecaRequest]=useState(null);
  async function logout(){
@@ -116,19 +125,20 @@ export default function Home(){
  </div>}
  {canUseConvenios&&<div className="product-navigation">
   <button type="button" title="Convenios y promociones" aria-label="Convenios y promociones" className={inConvenios?'active':''}
-   aria-current={section==='convenios'?'page':undefined} aria-expanded={canSimulate?conveniosOpen:undefined}
-   aria-controls={canSimulate?'convenios-submenu':undefined} onClick={()=>{
+   aria-current={section==='convenios'?'page':undefined} aria-expanded={canUseConvenios?conveniosOpen:undefined}
+   aria-controls={canUseConvenios?'convenios-submenu':undefined} onClick={()=>{
     setConveniosOpen(section==='convenios'?!conveniosOpen:true);
     setSection('convenios');setProductOpen(false);setHorecaOpen(false);setSettingsOpen(false);
    }}>
    <TicketPercent size={20}/><span className="nav-label">Convenios</span>
-   {canSimulate&&<ChevronDown size={15} className={conveniosOpen?'submenu-chevron open':'submenu-chevron'}/>}
+   {canUseConvenios&&<ChevronDown size={15} className={conveniosOpen?'submenu-chevron open':'submenu-chevron'}/>}
   </button>
-  {canSimulate&&conveniosOpen&&<div id="convenios-submenu" className="product-submenu">
-   <button type="button" title="Simulador de promociones" aria-label="Simulador de promociones"
+  {canUseConvenios&&conveniosOpen&&<div id="convenios-submenu" className="product-submenu">
+   {canSimulate&&<button type="button" title="Simulador de promociones" aria-label="Simulador de promociones"
     aria-current={section==='convenios-simulator'?'page':undefined} onClick={()=>{
      setSection('convenios-simulator');setProductOpen(false);setHorecaOpen(false);setSettingsOpen(false);
-    }}><Calculator size={18}/><span className="nav-label">Simulador</span></button>
+    }}><Calculator size={18}/><span className="nav-label">Simulador</span></button>}
+{canPass&&<button title='Bogati Pass' aria-current={section==='pass'?'page':undefined} onClick={()=>setSection('pass')}>✦ <span className='nav-label'>Bogati Pass</span></button>}
   </div>}
  </div>}
 
@@ -142,7 +152,7 @@ export default function Home(){
   </div>}
  </div>}
  <span className="nav-foot">BOGATI</span></nav>
- <div className="app-panel"><Announcements key={session.email||session.actor} account={session.email||session.actor} open={section==='announcements'} destinationError={destinationError} onCount={setAnnouncementCount}/>{section!=='announcements'&&<div className="announcement-module-content">{section==='recipes'&&productView==='reports'&&role==='admin'&&session.email==='producto@bogati.ec'?<CommercialSettings/>:section==='forms'&&surveyEmail===session.email?<SurveyAdmin/>:section==='horeca-crm'&&canUseCrm?<HorecaCrm key={crmTarget.sequence} focusTask={crmTarget.task} focusContact={crmTarget.sequence===0&&destination?.type==='contact'?destination.id:null} focusCampaign={crmTarget.sequence===0&&destination?.type==='campaign'?destination.id:null}/>:section==='access'&&(role==='admin'||session.convenios==='operations')?<AccessSettings onLogout={logout} onUsersChange={updateAccountPermissions}/>:section==='password'&&session?.canChangePassword?<AccountPassword onLogout={logout}/>:section==='horeca'&&canUseHoreca?<HorecaSection canUseCrm={canUseCrm} request={horecaRequest} onViewChange={setHorecaView}/>:section==='convenios-simulator'&&canSimulate?<PromotionSimulator/>:inConvenios&&canUseConvenios?<ConveniosWorkspace key={destination?.noticeId} initialInternal={destination?.internal} initialVersion={destination?.version} initialOfferId={section==='convenios'&&destination?.type==='convenio'?destination.id:null} permission={session.convenios} actor={session.actor}/>:<ProductSection initialRecordId={(destination?.type==='product'&&productView==='recipes')||(destination?.type==='material'&&productView==='materials')?destination.id:null} section={productView==='development'?(canDevelop?'development':'recipes'):role==='viewer'?'recipes':productView} setSection={setProductView}/>}</div>}</div>
+ <div className="app-panel"><Announcements key={session.email||session.actor} account={session.email||session.actor} open={section==='announcements'} destinationError={destinationError} onCount={setAnnouncementCount}/>{section!=='announcements'&&<div className="announcement-module-content">{section==='recipes'&&productView==='reports'&&role==='admin'&&session.email==='producto@bogati.ec'?<CommercialSettings/>:section==='forms'&&surveyEmail===session.email?<SurveyAdmin/>:section==='horeca-crm'&&canUseCrm?<HorecaCrm key={crmTarget.sequence} focusTask={crmTarget.task} focusContact={crmTarget.sequence===0&&destination?.type==='contact'?destination.id:null} focusCampaign={crmTarget.sequence===0&&destination?.type==='campaign'?destination.id:null}/>:section==='access'&&(role==='admin'||session.convenios==='operations')?<AccessSettings onLogout={logout} onUsersChange={updateAccountPermissions}/>:section==='password'&&session?.canChangePassword?<AccountPassword onLogout={logout}/>:section==='horeca'&&canUseHoreca?<HorecaSection canUseCrm={canUseCrm} request={horecaRequest} onViewChange={setHorecaView}/>:section==='convenios-simulator'&&canSimulate?<PromotionSimulator/>:section==='pass'&&canPass?<PassAdmin/>:inConvenios&&canUseConvenios?<ConveniosWorkspace key={destination?.noticeId} initialInternal={destination?.internal} initialVersion={destination?.version} initialOfferId={section==='convenios'&&destination?.type==='convenio'?destination.id:null} permission={session.convenios} actor={session.actor}/>:<ProductSection initialRecordId={(destination?.type==='product'&&productView==='recipes')||(destination?.type==='material'&&productView==='materials')?destination.id:null} section={productView==='development'?(canDevelop?'development':'recipes'):role==='viewer'?'recipes':productView} setSection={setProductView}/>}</div>}</div>
  <Profile session={session} logout={logout} password={()=>setSection("password")}/>
  {(canUseCrm||canUseConvenios)&&<CrmNotifications key={session.email} email={session.email} crm={canUseCrm} offers={canUseConvenios} onOpen={openCrm} onOffer={item=>{
   setDestination(item.removed?null:{type:'convenio',id:item.offerId,internal:!item.active,version:item.version,noticeId:item.id+Date.now()});
