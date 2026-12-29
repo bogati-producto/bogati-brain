@@ -44,6 +44,6 @@ export async function POST(req){
  })
  if(result.error)return Response.json(result,{status:400,headers})
  return Response.json(result,{headers})
- }finally{store.close()}
+ }finally{store.close?.()}
  }catch(e){return Response.json({error:e instanceof TypeError||e.code?'No se pudo procesar la solicitud':e.message},{status:400,headers})}
 }
