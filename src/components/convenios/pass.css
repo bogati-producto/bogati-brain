@@ -80,3 +80,8 @@
 .bpRedeem [role=status]{display:grid;justify-items:center;gap:8px}
 .bpRedeem button:disabled{opacity:.6;cursor:wait}
 @media(max-width:600px){.cv-header>button.bpCTA{width:100%}}
+.bpPlan{background:#eef9f1;color:#195439;padding:14px;border-radius:14px;margin:12px 0;font-size:14px}
+.bpPlan[data-invalid=true]{background:#fff1df;color:#8c3600}
+.bpPlan p{margin:4px 0}
+.bp .bpPlan button{font-size:13px;padding:6px 10px;margin-right:6px}
+.bpAdmin button.bpCTA:disabled{opacity:.5;cursor:not-allowed}

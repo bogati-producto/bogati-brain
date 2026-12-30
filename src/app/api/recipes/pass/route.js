@@ -18,14 +18,13 @@ export async function POST(req){
  if(client&&(!/^[a-f0-9]{48}$/.test(b.link)||typeof b.pin!=='string'||!/^\d{4}$/.test(b.pin)))throw Error('Revisa la tarjeta y el PIN.')
  if((client||b.op==='lookup')&&!loginAllowed('bp:'+ (client?b.link:actor.email)))throw Error('Espera un minuto para volver a intentar.')
  const cloud=cloudEnabled(),directory=b.op==='permission'?[]:await currentPdvDirectory(),master=identity.convenios==='coordinator'
- if(b.op==='station')return Response.json({station:master?'Caja de prueba · Solo tarjetas demo':directory.find(p=>p.id===identity.pdvId)?.name||'Sin PDV asignado'},{headers})
- if(cloud&&master&&['lookup','release','confirm'].includes(b.op))throw Error('Usa la cuenta del PDV')
+ if(b.op==='station')return Response.json(master?{places:directory.map(({id,name})=>({id,name}))}:{station:directory.find(p=>p.id===identity.pdvId)?.name||'Sin PDV asignado'},{headers})
  const store=openConvenioStore()
  try{
  const offers=['permission','pause','grant','void','release','cancel'].includes(b.op)||b.op==='list'&&!master&&identity.convenios!=='author'?[]:(b.op==='list'||b.op==='issue'?issuanceCatalog:catalog)(await store.read(),directory,new Date(),master)
  if(!cloud&&existsSync('.local-data/pass-demo.json'))offers.push(JSON.parse(readFileSync('.local-data/pass-demo.json','utf8')))
  const authors=access.users.filter(u=>convenioIdentity(u).convenios==='author'&&u.id)
- const ctx={directory,master,email:actor?.email,pdv:directory.some(p=>p.id===identity.pdvId)?identity.pdvId:null,scope:identity.convenios==='operations'?actor.storeIds||[]:[],secret:access.secret,offers,users:authors.map(u=>u.email),userIds:Object.fromEntries(authors.map(u=>[u.email,u.id]))}
+ const ctx={directory,master,email:actor?.email,pdv:identity.convenios==='pdv'&&directory.some(p=>p.id===identity.pdvId)?identity.pdvId:null,scope:identity.convenios==='operations'?actor.storeIds||[]:[],secret:access.secret,offers,users:authors.map(u=>u.email),userIds:Object.fromEntries(authors.map(u=>[u.email,u.id]))}
  const result=await (cloud?passCloud:transact)(s=>{
   if(!client)return execute(s,b,ctx)
   const card=s.cards.find(c=>c.link===b.link)

@@ -60,10 +60,10 @@ test('Caducidad y suspensión',()=>{
  run('pause',credentials)
  assert.equal(run('view',credentials).available,0)
 })
-test('La caja ignora el PDV enviado y coordinación solo valida demos',()=>{
+test('La caja ignora el PDV enviado y exige un PDV válido para coordinación',()=>{
  const {run,credentials,card}=setup()
  const code=run('generate',{...credentials,q:[1,0]}).code.value
- assert.throws(()=>run('lookup',{code,place:'b'},{pdv:null}),/demo/)
+ assert.throws(()=>run('lookup',{code,place:'inexistente'},{pdv:null}),/PDV/)
  const {lock}=run('lookup',{code,place:'b'})
  run('confirm',{lock,place:'b',q:[1,0]})
  assert.equal(card.log[0].place,'a')
@@ -126,4 +126,29 @@ test('Gift Card aprobada admite emisión pero la versión anterior no habilita c
  assert.equal(execute(s,view,ctx).available,1)
  records[0].versions[0].state='draft'
  assert.equal(issuanceCatalog(records,[{id:'a'}],new Date(now),false).length,0)
+})
+test('Coordinación selecciona el PDV y la reserva queda vinculada a esa caja',()=>{
+ const {run,credentials,card}=setup()
+ const code=run('generate',{...credentials,q:[1,0]}).code.value
+ const master={pdv:null,master:true}
+ assert.throws(()=>run('lookup',{code,place:'b'},{pdv:null,master:false}))
+ const {lock}=run('lookup',{code,place:'b'},master)
+ assert.throws(()=>run('confirm',{lock,q:[1,0],place:'a'},master))
+ run('confirm',{lock,q:[1,0],place:'b'},master)
+ assert.equal(card.log[0].store,'B')
+ assert.equal(card.log[0].email,'owner')
+})
+test('Enero de 2027 permite 30 consumos en 31 días con un día de flexibilidad',()=>{
+ const start='2027-01-01',end='2027-01-31'
+ const {run}=setup()
+ const who={now:Date.parse(start+'T18:00Z'),offers:[{key:'enero/1',items:[{id:1,places:['a'],startsOn:start,endsOn:end}]}]}
+ const body={key:'enero/1',personal:false,ids:[1],count:1,start,end,total:30,limit:1,expire:true}
+ const [card]=run('issue',body,who).issued
+ const view=n=>run('view',card,{...who,now:who.now+86400000*n})
+ assert.equal(view(0).available,1)
+ assert.equal(view(1).remaining,30)
+ assert.equal(view(2).lost,1)
+ assert.equal(view(30).remaining,1)
+ assert.throws(()=>run('issue',{...body,total:32},who),/caben 31/)
+ assert.throws(()=>run('issue',{...body,limit:0},who),/máximo diario/)
 })

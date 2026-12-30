@@ -1,4 +1,5 @@
 'use client'
+import {passPlan} from '@/lib/pass-plan.mjs'
 import {useState,useEffect} from 'react'
 import {Validate,api,url,date} from './Pass'
 async function download(rows,pins=false){
@@ -45,9 +46,7 @@ export default function PassAdmin(){
  {personal?<><input required name="name" placeholder="Nombre y apellido"/><input required name="dni" pattern="[0-9]{10}" placeholder="Cédula"/><label><input type="checkbox" name="fallback"/> Permitir canje con cédula sin código</label></>:<label>Tarjetas a emitir<input name="count" type="number" min="1" max="500" defaultValue="1"/></label>}
  <b>Un consumo entrega un beneficio completo</b>
  {o.items.map((x,i)=><label key={i}><input disabled={!x.places.length||x.endsOn<o.start} defaultChecked={!!x.places.length&&x.endsOn>=o.start} name="item" type="checkbox" value={i}/> {x.label} · {x.title} {x.code} · {x.places.length} PDV</label>)}
- <div className="bpRow">{[['start','Inicio',o.start],['end','Fin',o.end],['total','Consumos',1],['limit','Máximo diario',1]].map(([name,label,v])=><label key={name}>{label}<input required name={name} type={typeof v==='number'?'number':'date'} min={typeof v==='number'?1:o.start} max={typeof v==='number'?10000:o.end} defaultValue={v}/></label>)}</div>
- <label><input type="checkbox" name="expire"/> Perder cupos diarios sin usar (un cupo completo por día)</label>
- <button disabled={busy} className="bpCTA">Generar Bogati Pass</button></form>}</section>}
+ <Limits offer={o} busy={busy}/></form>}</section>}
  <section><div className="bpRow"><h2>Tarjetas · {d.cards.length}</h2><button onClick={()=>download(d.cards)}>Excel de enlaces</button></div>
  {d.cards.map(c=><div className="bpRow" key={c.id}><strong><a href={'/pass/'+c.link} target="_blank" rel="noreferrer">{c.id} · {c.name||'Al portador'} ↗</a><br/>{c.title}<br/><small>{date(c.start)} – {date(c.end)} · {c.by}</small></strong><span>{c.remaining}/{c.total} restantes</span><button onClick={()=>navigator.clipboard.writeText(url(c.link))}>Copiar enlace</button><button disabled={busy} onClick={()=>run('pause',{id:c.id})}>{c.paused?'Reactivar':'Suspender'}</button></div>)}</section></>}
  {error&&<p role="alert">{error}</p>}
@@ -55,4 +54,22 @@ export default function PassAdmin(){
  {!d.history.length&&'Todavía no hay canjes.'}
  {d.history.map(x=><div className="bpRow" key={x.id}><strong>{x.card} · {x.store} · {new Date(x.at).toLocaleString('es-EC')}<br/>{x.q.map((n,i)=>n?n+' × '+x.items[i]:'').filter(Boolean).join(', ')} · {x.email} {x.invoice}</strong>{x.voided?'Anulado · '+x.voided.reason:d.master&&<button onClick={()=>{const reason=prompt('Motivo de anulación');if(reason)run('void',{id:x.card,event:x.id,reason})}}>Anular</button>}</div>)}</section>}
  {d?.master&&<section><details><summary>Permisos de emisión y gestión</summary>{d.users.map(email=><label key={email}><input type="checkbox" checked={d.grants.includes(email)} onChange={()=>run('grant',{email})}/> {email}</label>)}</details></section>}</div>
+}
+
+function Limits({offer,busy}){
+ const [fields,set]=useState({start:offer.start,end:offer.end,total:1,limit:1,expire:false})
+ const plan=passPlan({...fields,total:Number(fields.total),limit:Number(fields.limit)})
+ const error=plan.error||(fields.start<offer.start||fields.end>offer.end?'Las fechas deben estar entre '+date(offer.start)+' y '+date(offer.end)+'.':'')
+ return <>
+ <div className="bpRow">{[['start','Inicio'],['end','Fin'],['total','Consumos'],['limit','Máximo diario']].map(([name,label])=>{
+ const numeric=name==='total'||name==='limit'
+ return <label key={name}>{label}<input required name={name} type={numeric?'number':'date'} min={numeric?1:offer.start} max={numeric?10000:offer.end} value={fields[name]} onChange={e=>set({...fields,[name]:e.target.value})}/></label>
+ })}</div>
+ <label><input type="checkbox" name="expire" checked={fields.expire} onChange={e=>set({...fields,expire:e.target.checked})}/> Perder cupos diarios sin usar</label>
+ <div className="bpPlan" data-invalid={!!error} aria-live="polite">
+ <strong>{plan.summary}</strong><p>{error||plan.message}</p>
+ {plan.target&&plan.target!==fields.end&&plan.target<=offer.end&&plan.target>=offer.start&&<button type="button" onClick={()=>set({...fields,end:plan.target})}>Ajustar fin al {date(plan.target)}</button>}
+ {plan.capacity&&plan.capacity<=10000&&plan.capacity!==Number(fields.total)&&<button type="button" onClick={()=>set({...fields,total:plan.capacity})}>Asignar {plan.capacity} consumos</button>}
+ </div>
+ <button disabled={busy||!!error} className="bpCTA">Generar Bogati Pass</button></>
 }

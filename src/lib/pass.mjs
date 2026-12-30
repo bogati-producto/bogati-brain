@@ -1,3 +1,4 @@
+import {passPlan} from './pass-plan.mjs'
 import {DatabaseSync} from 'node:sqlite'
 import {mkdirSync} from 'node:fs'
 import {randomBytes,randomInt,createHmac} from 'node:crypto'
@@ -85,7 +86,9 @@ export function execute(s,b,ctx){
  const items=o.items.filter(i=>b.ids.includes(i.id)).map(i=>({...i,id:undefined}))
  const {start,end,total,limit,count,personal}=b
  check(items.length===b.ids.length&&items.every(i=>i.places.length)&&items.length&&[start,end].every(x=>/^\d{4}-\d\d-\d\d$/.test(x)&&new Date(x).toISOString().slice(0,10)===x)&&(!o.start||start>=o.start)&&start<=end&&end>=date&&items.every(i=>start>=i.startsOn&&end<=i.endsOn),'Verifica la vigencia común de los beneficios')
- check([total,limit,count].every(x=>Number.isSafeInteger(x)&&x>0)&&limit<=total&&total<=10000&&count<=500&&total<=(days(start,end)+1)*limit&&(!b.expire||total===(days(start,end)+1)*limit),'Revisa los límites y los días disponibles')
+ const plan=passPlan(b)
+ check(!plan.error,plan.error)
+ check(Number.isSafeInteger(count)&&count>=1&&count<=500,'Emite entre 1 y 500 tarjetas por lote.')
  check(!personal||count===1&&typeof b.dni==='string'&&/^\d{10}$/.test(b.dni)&&b.name.trim().length>=3,'Completa nombre y cédula de 10 dígitos')
  const issued=[]
  for(let n=0;n<count;n++){
@@ -108,7 +111,7 @@ export function execute(s,b,ctx){
  return {}
  }
  const client=['view','generate','cancel'].includes(op)
- const place=pdv||(master?'demo-local':null)
+ const place=pdv||(master&&ctx.directory?.some(p=>p.id===b.place&&!p.inactive)?b.place:null)
  const cashier=email+'@'+place
  if(!client&&op!=='lookup')check(['release','confirm'].includes(op)&&typeof b.lock==='string'&&b.lock.length===48)
  if(op==='lookup')check(b.dni?/^\d{10}$/.test(b.dni):/^\d{6}$/.test(b.code),'Revisa el código o la cédula')
@@ -119,9 +122,8 @@ export function execute(s,b,ctx){
  check(c,'Código inválido, vencido o ya utilizado')
  if(client)check(/^\d{4}$/.test(b.pin)&&c.pin===hash(c.link,b.pin),'PIN incorrecto')
  if(c.code?.until<=now||c.code?.date!==date){check(client||b.dni,'Código vencido');delete c.code}
- if(!client&&place==='demo-local')check(c.key==='demo/1','Solo puedes validar tarjetas demo. Para canjes reales ingresa con la cuenta del PDV.')
  const active=offers.filter(o=>o.key.split('/')[0]===c.key.split('/')[0]&&Number(o.key.split('/')[1])>=Number(c.key.split('/')[1]))
- const options=c.items.map(i=>offerAvailability(i,new Date(now)).status==='active'&&i.places.some(p=>(client||place==='demo-local'||place===p)&&active.some(o=>o.items.some(j=>j.places.includes(p)))))
+ const options=c.items.map(i=>offerAvailability(i,new Date(now)).status==='active'&&i.places.some(p=>(client||place===p)&&active.some(o=>o.items.some(j=>j.places.includes(p)))))
  const info={...summary(c),last:c.dni.slice(-4),options,labels:c.items.map(i=>i.label),expire:c.expire}
  if(!options.some(Boolean))info.available=0
  const validate=q=>check(Array.isArray(q)&&q.length===options.length&&q.every((n,i)=>Number.isSafeInteger(n)&&n>=0&&(!n||options[i]))&&sum(q)>0&&sum(q)<=info.available,'Revisa los productos, el PDV y el límite disponible')
@@ -148,7 +150,7 @@ export function execute(s,b,ctx){
  }
  check(op==='confirm'&&c.code?.lock&&(!c.name||b.verified===true),'Verifica la cédula física')
  validate(b.q)
- const event={id:token(),at:now,date,email,place,store:place==='demo-local'?'Caja de prueba':ctx.directory.find(p=>p.id===place).name,q:b.q,invoice:String(b.invoice||'').slice(0,60)}
+ const event={id:token(),at:now,date,email,place,store:ctx.directory.find(p=>p.id===place).name,q:b.q,invoice:String(b.invoice||'').slice(0,60)}
  c.log.push(event);delete c.code
  return {receipt:event.id.slice(0,10)}
 }
