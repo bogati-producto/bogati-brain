@@ -11,7 +11,7 @@ export function proxy(req){
    target.pathname='/pass'
    return NextResponse.rewrite(target)
   }
-  if(path.startsWith('/_next/static/')||['/bogati-pass-cone.webp','/bogati-brain.png','/favicon.ico'].includes(path))return NextResponse.next()
+  if(path.startsWith('/_next/static/')||['/gift-card-bogati.jpg','/bogati-pass-cone.webp','/bogati-brain.png','/favicon.ico'].includes(path))return NextResponse.next()
  }
  return new NextResponse(null,{status:404})
 }

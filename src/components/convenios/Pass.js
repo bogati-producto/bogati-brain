@@ -31,7 +31,7 @@ export function Wallet({link}){
  return <main className={d?"bpWallet bpOpened":"bpWallet"}><div className="bp">
  <div className="bpArt"><header>bogati <span>✦ PASS</span></header>
  <div className="bpSwirl" aria-hidden="true"/>
- <footer><small>{d?.id||'BOGATI  /  GIFT CARD'}</small><h2>{d?.title||'Un regalo para ti'}</h2>
+ <footer><small>{d?.id||'BOGATI  /  GIFT CARD'}</small><h1>{d?.title||'Tu Gift Card Bogati'}</h1>
  {d&&<div>{d.name||'Al portador'} · Hasta {date(d.end)}</div>}</footer></div>
  {!d?<form onSubmit={e=>{e.preventDefault();run('view')}}><h2>Abre tu tarjeta</h2><input aria-label="PIN" autoComplete="off" type="password" placeholder={link?"PIN de 4 dígitos":"PIN de 8 dígitos"} inputMode="numeric" pattern={link?"[0-9]{4}":"[0-9]{8}"} required maxLength={link?4:9} value={pin} onChange={e=>P(e.target.value.replace(/\D/g,"").slice(0,link?4:8))}/><button className="bpCTA">Ver mi beneficio</button></form>:<>
  <section><div className="bpMetrics">{[[d.available,'Hoy'],[d.remaining,'Restantes'],[d.spent,'Canjeados'],[d.lost,'Perdidos']].map(([n,l])=><div key={l}><b>{n}</b>{l}</div>)}</div>

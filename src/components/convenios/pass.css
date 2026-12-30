@@ -8,7 +8,7 @@
 .bpArt header,.bpArt footer{position:relative;z-index:1;padding:16px 24px}
 .bpArt header{font-size:31px;letter-spacing:-2px;font-weight:900;display:flex;align-items:center;justify-content:space-between}
 .bpArt header span,.bpArt small{font-size:12px;font-weight:bold;letter-spacing:2px;color:#ffe79b}
-.bpArt h2{font-size:25px;line-height:1.1;margin:6px 0}
+.bpArt h1{font-size:25px;line-height:1.1;margin:6px 0}
 .bpSwirl{position:relative;height:clamp(150px,34dvh,270px);background:center / contain no-repeat url("/bogati-pass-cone.webp");}
 
 
@@ -38,7 +38,7 @@
 .bpOpened .bp section,.bpShade .bp section{margin:0;padding:10px 14px}
 .bpOpened .bpArt header{padding:8px 16px;font-size:23px}
 .bpOpened .bpArt footer{padding:24px 16px 10px;font-size:12px}
-.bpOpened .bpArt h2,.bpOpened .bp h2{font-size:18px;margin:0 0 4px}
+.bpOpened .bpArt h1,.bpOpened .bp h2{font-size:18px;margin:0 0 4px}
 .bpOpened .bpSwirl{height:clamp(62px,calc(100dvh - 670px),175px);font-size:clamp(62px,calc(100dvh - 670px),175px)}
 
 
