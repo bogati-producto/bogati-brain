@@ -1,6 +1,6 @@
 'use client'
-import {useEffect,useState} from 'react'
-import {Sparkles,Minus,Plus,Copy} from 'lucide-react'
+import {useEffect,useState,useRef} from 'react'
+import {Sparkles,Minus,Plus,Copy,X,Hash,IdCard,CheckCircle2} from 'lucide-react'
 import './pass.css'
 const sum=q=>q.reduce((a,b)=>a+b,0)
 const date=d=>d?.split('-').reverse().join('/')
@@ -30,7 +30,7 @@ export function Wallet({link}){
  return ()=>clearInterval(t)},[d])
  return <main className={d?"bpWallet bpOpened":"bpWallet"}><div className="bp">
  <div className="bpArt"><header>bogati <span>✦ PASS</span></header>
- <div className="bpSwirl"><i/><i/><i/><b>✦</b><b>✧</b><b>✦</b><div/></div>
+ <div className="bpSwirl" aria-hidden="true"/>
  <footer><small>{d?.id||'BOGATI  /  GIFT CARD'}</small><h2>{d?.title||'Un regalo para ti'}</h2>
  {d&&<div>{d.name||'Al portador'} · Hasta {date(d.end)}</div>}</footer></div>
  {!d?<form onSubmit={e=>{e.preventDefault();run('view')}}><h2>Abre tu tarjeta</h2><input aria-label="PIN" autoComplete="off" type="password" placeholder="PIN de 4 dígitos" inputMode="numeric" pattern="[0-9]{4}" required maxLength={4} value={pin} onChange={e=>P(e.target.value)}/><button className="bpCTA">Ver mi beneficio</button></form>:<>
@@ -52,35 +52,56 @@ export function Wallet({link}){
  </div></main>
 }
 export function Validate({cashier=false}){
- const [open,O]=useState(false),[station,A]=useState(''),[d,D]=useState(null),[q,Q]=useState([]),[dni,N]=useState(false),[error,E]=useState(''),[receipt,R]=useState(''),[value,V]=useState(''),[choices,C]=useState([])
+ const dialog=useRef(null), field=useRef(null)
+ const [station,A]=useState(''),[d,D]=useState(null),[q,Q]=useState([]),[dni,N]=useState(false),[error,E]=useState(''),[receipt,R]=useState(''),[value,V]=useState(''),[choices,C]=useState([]),[busy,B]=useState(false)
+ function reset(personal=false){
+  N(personal);V('');C([]);E('');R('');D(null)
+  requestAnimationFrame(()=>field.current?.focus())
+ }
  async function run(op,extra={}){
- try{E('')
- const x=await api({op,lock:d?.lock,q,...extra})
- if(x.choices){C(x.choices);return}
- if(x.labels){D(x);Q(x.q)}
- else if(op==='station')A(x.station)
- else{R(x.receipt||'');D(null);V('');C([]);if(op==='release')O(false)}
- }catch(e){E(e.message)}
+  if(busy)return
+  B(true);E('')
+  try{
+   const x=await api({op,lock:d?.lock,q,...extra})
+   if(x.choices){C(x.choices);return}
+   if(x.labels){D(x);Q(x.q);return}
+   reset()
+   if(op==='release')dialog.current.close()
+   else R(x.receipt)
+  }catch(e){E(e.message)}finally{B(false)}
+ }
+ function close(){
+  if(busy)return
+  if(d)run('release')
+  else dialog.current.close()
  }
  if(!cashier&&process.env.NODE_ENV!=='development')return null
- return <><button className="bpCTA" onClick={()=>{O(true);R('');run('station')}}><Sparkles size={19}/> Validar canje ✦</button>
- {open&&<div className="bpShade"><div className="bp" role="dialog" aria-label="Validar canje"><section>
- <div className="bpRow"><h2>Validar canje</h2><button onClick={()=>{if(d)run('release');O(false);D(null);V('');C([])}}>Cerrar</button></div>
- {receipt?<h2>✓ Canje registrado · {receipt}</h2>:!d?<form onSubmit={e=>{e.preventDefault();run('lookup',dni?{dni:value}:{code:value})}}>
- <strong>{station}</strong>
- <label><input type="checkbox" checked={dni} onChange={()=>{N(!dni);V('');C([])}}/> Buscar por cédula si se permite</label>
- {!dni&&<small>Ingresa los 6 dígitos que muestra la tarjeta. El PIN de 4 dígitos solo sirve para abrirla.</small>}
- <input autoFocus required inputMode="numeric" maxLength={dni?10:6} pattern={dni?'[0-9]{10}':'[0-9]{6}'} placeholder={dni?'Cédula':'Código de 6 dígitos'} value={value} onChange={e=>{V(e.target.value.replace(/\D/g,''));C([])}}/>
- {choices.map(x=><button type="button" key={x.id} onClick={()=>run('lookup',{dni:value,id:x.id})}>{x.id} · {x.title}</button>)}
- <button className="bpCTA">Validar</button></form>:<>
- <h3>{d.title}</h3><p>{d.name?d.name+' · ••••'+d.last:'Al portador'} · {d.available} disponibles hoy</p>
- <Quantities data={d} q={q} set={Q}/>
- {d.items.map((x,i)=>q[i]>0&&<p key={i}><b>{q[i]} × {x.label} · {x.code}</b> {x.discount} {x.charge} {x.instructions}</p>)}
+ return <><button type="button" className="bpCTA" onClick={()=>{
+  reset();dialog.current.showModal()
+  api({op:'station'}).then(x=>A(x.station)).catch(()=>A(''))
+ }}><Sparkles size={19}/> Validar canje ✦</button>
+ <dialog ref={dialog} className="bp bpRedeem" aria-label="Validar canje" onCancel={e=>{e.preventDefault();close()}}>
+ <header><div><h2>{receipt?'Canje registrado':d?'Verifica el beneficio':'Validar canje'}</h2><small>{station}</small></div>
+ <button type="button" aria-label="Cerrar" disabled={busy} onClick={close}><X size={18}/></button></header>
+ {receipt?<div role="status"><CheckCircle2 size={40} color="#198458"/> Registro · {receipt}
+ <button className="bpCTA" onClick={()=>reset()}>Nuevo canje</button></div>:!d?<form onSubmit={e=>{
+  e.preventDefault()
+  if(!choices.length)run('lookup',dni?{dni:value}:{code:value})
+ }}>
+ <div className="bpModes">{['Código','Cédula'].map((label,i)=><button key={label} type="button" disabled={busy} aria-pressed={dni===!!i} onClick={()=>reset(!!i)}>{i?<IdCard size={17}/>:<Hash size={17}/>}{label}</button>)}</div>
+ <label>{dni?'Cédula del titular · 10 dígitos':'Código de la tarjeta · 6 dígitos'}
+ <input ref={field} className="bpDigits" required readOnly={busy} inputMode="numeric" autoComplete="off" maxLength={dni?10:6} pattern={dni?'[0-9]{10}':'[0-9]{6}'} placeholder={dni?'0000000000':'000000'} value={value} onChange={e=>{V(e.target.value.replace(/\D/g,''));C([]);E('')}}/></label>
+ {dni&&<small>Solo para tarjetas con canje por cédula habilitado.</small>}
+ {choices.length?choices.map(x=><button type="button" disabled={busy} key={x.id} onClick={()=>run('lookup',{dni:value,id:x.id})}>{x.id} · {x.title}</button>):<button disabled={busy} className="bpCTA">{busy?'Buscando…':'Ver beneficio ↵'}</button>}</form>:<>
+ <div className="bpBenefits"><small>{d.title} · {d.name||'Al portador'}</small>
+ {d.items.map((x,i)=>q[i]>0&&<div key={i}><strong>{q[i]} × {x.label}</strong>
+ <div>{[x.code,x.discount,x.charge].filter(Boolean).join(' · ')}</div>{x.instructions&&<small>{x.instructions}</small>}</div>)}</div>
+ {(d.available>1||d.options.filter(Boolean).length>1)&&<details open={dni}><summary>Ajustar productos y cantidades</summary><Quantities data={d} q={q} set={Q}/></details>}
  <form onSubmit={e=>{e.preventDefault();const f=new FormData(e.target);run('confirm',{verified:f.has('verified'),invoice:f.get('invoice')})}}>
- {d.name&&<label><input required type="checkbox" name="verified"/> Verifiqué la cédula física</label>}
- <input name="invoice" placeholder="Número de factura (opcional)"/>
- <button className="bpCTA" disabled={!sum(q)}>Confirmar {sum(q)} consumo(s)</button></form></>}
- {error&&<p role="alert">{error}</p>}</section></div></div>}</>
+ {d.name&&<label className="bpIdentity"><input required type="checkbox" name="verified"/><span>Verifiqué la cédula física de <b>{d.name}</b> · •••• {d.last}</span></label>}
+ <label>Número de factura <small>(opcional)</small><input name="invoice" maxLength={60} placeholder="Ej. 001-001-000123456"/></label>
+ <button className="bpCTA" disabled={busy||!sum(q)}>{busy?'Registrando…':'Confirmar canje · '+sum(q)+(sum(q)===1?' consumo':' consumos')}</button></form></>}
+ {error&&<p role="alert">{error}</p>}</dialog></>
 }
 
 export {api,date,url}

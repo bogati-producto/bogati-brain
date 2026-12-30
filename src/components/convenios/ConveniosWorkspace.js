@@ -536,13 +536,14 @@ export default function ConveniosWorkspace({permission,actor,initialOfferId,init
   {selected&&<button type="button" className="cv-back" onClick={()=>pick(null)} disabled={busy}><ArrowLeft size={16}/>Volver a convenios</button>}
   <header className="cv-header">
    <div>
-    <h1>{newOffer?(selected.type==='Convenio'?'Nuevo convenio':'Nueva promoción'):details?.title||'Convenios y promociones'}</h1>{!selected&&(access==='pdv'||coordinator)&&<Validate cashier={access==='pdv'}/>}
+    <h1>{newOffer?(selected.type==='Convenio'?'Nuevo convenio':'Nueva promoción'):details?.title||'Convenios y promociones'}</h1>
     {details&&<div className="cv-subtitle">{caseType(details)}{details.partner&&searchable(details.partner)!==searchable(details.title)?' · '+details.partner:''}{staffRecord&&' · Versión '+staffRecord.current.number}</div>}
     {(newOffer||staffRecord&&!preview)&&<p className="cv-subtitle cv-requester">Solicitante · {staffRecord?.authorName||staffRecord?.author||actor}</p>}
     {staffRecord?.replicatedFrom&&!preview&&<p className="cv-subtitle">Replicada de {staffRecord.replicatedFrom.title}</p>}
     {operations&&data&&!selected&&<select aria-label="Filtrar por punto de venta" className="cv-place" value={location} onChange={e=>setLocation(e.target.value)} hidden={expiredList}><option value="">Todos los PDV asignados</option>{data.directory.map(p=><option key={p.id}>{p.name}</option>)}</select>}
     {isPdv&&data?.pdv&&!selected&&<p className="cv-place"><Store size={17}/>{data.pdv.name}</p>}
    </div>
+   {!selected&&(access==='pdv'||coordinator)&&<Validate cashier={access==='pdv'}/>}
    {!isPdv&&data&&!selected&&<div className="cv-actions">
     <button className="cv-button" type="button" onClick={()=>pick({id:'new',type:'Promoción'})}><Plus size={16}/>Nueva promoción</button>
     <button className="cv-button cv-primary" type="button" onClick={()=>pick({id:'new',type:'Convenio'})}><Plus size={16}/>Nuevo convenio</button>

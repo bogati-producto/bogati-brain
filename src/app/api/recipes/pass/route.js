@@ -1,5 +1,5 @@
 import {passCloud} from '@/lib/pass-cloud.mjs'
-import {execute,transact,catalog} from '@/lib/pass.mjs'
+import {execute,transact,catalog,issuanceCatalog} from '@/lib/pass.mjs'
 import {recipeSession,sameOrigin,loginAllowed} from '@/lib/recipe-auth.mjs'
 import {currentAccess} from '@/lib/recipe-access-provider.mjs'
 import {recipeBody} from '@/lib/recipe-errors.mjs'
@@ -22,7 +22,7 @@ export async function POST(req){
  if(cloud&&master&&['lookup','release','confirm'].includes(b.op))throw Error('Usa la cuenta del PDV')
  const store=openConvenioStore()
  try{
- const offers=['permission','pause','grant','void','release','cancel'].includes(b.op)||b.op==='list'&&!master&&identity.convenios!=='author'?[]:catalog(await store.read(),directory,new Date())
+ const offers=['permission','pause','grant','void','release','cancel'].includes(b.op)||b.op==='list'&&!master&&identity.convenios!=='author'?[]:(b.op==='list'||b.op==='issue'?issuanceCatalog:catalog)(await store.read(),directory,new Date(),master)
  if(!cloud&&existsSync('.local-data/pass-demo.json'))offers.push(JSON.parse(readFileSync('.local-data/pass-demo.json','utf8')))
  const authors=access.users.filter(u=>convenioIdentity(u).convenios==='author'&&u.id)
  const ctx={directory,master,email:actor?.email,pdv:directory.some(p=>p.id===identity.pdvId)?identity.pdvId:null,scope:identity.convenios==='operations'?actor.storeIds||[]:[],secret:access.secret,offers,users:authors.map(u=>u.email),userIds:Object.fromEntries(authors.map(u=>[u.email,u.id]))}

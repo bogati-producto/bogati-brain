@@ -32,6 +32,32 @@ export function catalog(records,directory,now){
  }}
  return [...map.values()]
 }
+export function issuanceCatalog(records,directory,now,master){
+ const today=offerClock(now).date
+ const places=new Set(directory.map(p=>p.id))
+ const result=[]
+ for(const r of records){
+  if(r.archived)continue
+  const versions=r.versions.toReversed()
+  const approved=v=>['confirmed','sent','approved'].includes(v.state)
+  const v=versions.find(v=>approved(v)&&v.details.endsOn>=today)||versions.find(v=>master||approved(v))
+  if(!v)continue
+  const d=v.details
+  const start=[today,d.startsOn,v.effectiveAt?.slice(0,10)].filter(Boolean).sort().at(-1)
+  const items=(d.benefits||[]).map((b,index)=>{
+   const term=d.format===2?b:d
+   return {id:JSON.stringify([index,b.id]),label:b.products||b.title,title:b.title,code:b.code,
+    instructions:d.checkoutGuide||b.instructions,charge:b.charge,discount:b.discountValue,
+    startsOn:term.startsOn,endsOn:term.endsOn,opens:term.opens,closes:term.closes,
+    places:(term.pdvIds||[]).filter(id=>places.has(id))}
+  })
+  const reason=!approved(v)?'Pendiente de aprobación':d.endsOn<start?'Vencida':
+   !items.some(i=>i.places.length&&i.endsOn>=start)?'Sin beneficios disponibles':''
+  result.push({key:r.id+'/'+v.number,title:d.title||'Sin título',start,end:d.endsOn,items,reason,
+   status:reason||(v.state!=='confirmed'?'Pendiente de activación':start>today?'Programada':'')})
+ }
+ return result
+}
 export function execute(s,b,ctx){
  const {email,master,pdv,scope=[],offers=[],now=Date.now(),secret,users=[]}=ctx
  const date=offerClock(new Date(now)).date
@@ -54,11 +80,11 @@ export function execute(s,b,ctx){
  if(op==='issue'){
  check(admin,'Sin permiso')
  const o=offers.find(x=>x.key===b.key)
- check(o,'Selecciona una promoción vigente')
+ check(o&&!o.reason,'Selecciona una promoción vigente')
  check(Array.isArray(b.ids)&&typeof b.personal==='boolean')
  const items=o.items.filter(i=>b.ids.includes(i.id)).map(i=>({...i,id:undefined}))
  const {start,end,total,limit,count,personal}=b
- check(items.length&&[start,end].every(x=>/^\d{4}-\d\d-\d\d$/.test(x)&&new Date(x).toISOString().slice(0,10)===x)&&start<=end&&end>=date&&items.every(i=>start>=i.startsOn&&end<=i.endsOn),'Verifica la vigencia común de los beneficios')
+ check(items.length===b.ids.length&&items.every(i=>i.places.length)&&items.length&&[start,end].every(x=>/^\d{4}-\d\d-\d\d$/.test(x)&&new Date(x).toISOString().slice(0,10)===x)&&(!o.start||start>=o.start)&&start<=end&&end>=date&&items.every(i=>start>=i.startsOn&&end<=i.endsOn),'Verifica la vigencia común de los beneficios')
  check([total,limit,count].every(x=>Number.isSafeInteger(x)&&x>0)&&limit<=total&&total<=10000&&count<=500&&total<=(days(start,end)+1)*limit&&(!b.expire||total===(days(start,end)+1)*limit),'Revisa los límites y los días disponibles')
  check(!personal||count===1&&typeof b.dni==='string'&&/^\d{10}$/.test(b.dni)&&b.name.trim().length>=3,'Completa nombre y cédula de 10 dígitos')
  const issued=[]
@@ -94,7 +120,7 @@ export function execute(s,b,ctx){
  if(client)check(/^\d{4}$/.test(b.pin)&&c.pin===hash(c.link,b.pin),'PIN incorrecto')
  if(c.code?.until<=now||c.code?.date!==date){check(client||b.dni,'Código vencido');delete c.code}
  if(!client&&place==='demo-local')check(c.key==='demo/1','Solo puedes validar tarjetas demo. Para canjes reales ingresa con la cuenta del PDV.')
- const active=offers.filter(o=>o.key.split('/')[0]===c.key.split('/')[0])
+ const active=offers.filter(o=>o.key.split('/')[0]===c.key.split('/')[0]&&Number(o.key.split('/')[1])>=Number(c.key.split('/')[1]))
  const options=c.items.map(i=>offerAvailability(i,new Date(now)).status==='active'&&i.places.some(p=>(client||place==='demo-local'||place===p)&&active.some(o=>o.items.some(j=>j.places.includes(p)))))
  const info={...summary(c),last:c.dni.slice(-4),options,labels:c.items.map(i=>i.label),expire:c.expire}
  if(!options.some(Boolean))info.available=0

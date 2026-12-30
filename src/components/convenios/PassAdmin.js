@@ -12,6 +12,10 @@ async function download(rows,pins=false){
 }
 export default function PassAdmin(){
  const [d,D]=useState(),[key,K]=useState(''),[personal,P]=useState(true),[batch,B]=useState([]),[error,E]=useState(''),[busy,S]=useState(false)
+ const [query,setQuery]=useState('')
+ const normalize=value=>value.normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase()
+ const describe=x=>[x.title,...new Set(x.items.flatMap(i=>[i.title,i.code]).filter(v=>v&&v!==x.title)),x.status].filter(Boolean).join(' · ')
+ const matches=d?.offers.filter(x=>normalize(describe(x)).includes(normalize(query.trim())))
  const o=d?.offers.find(x=>x.key===key)
  async function run(op,body={}){
  S(true);E('')
@@ -34,11 +38,13 @@ export default function PassAdmin(){
  {batch.length===1&&<p>{batch[0].id} · PIN {batch[0].pin}</p>}
  <button onClick={()=>B([])}>Ya los guardé</button></section>}
  {!batch.length&&<section><h2>Emitir tarjetas</h2>
- <select value={key} onChange={e=>K(e.target.value)}><option value="">Selecciona un convenio o promoción</option>{d.offers.map(x=><option key={x.key} value={x.key}>{x.title} · v{x.key.split('/')[1]}</option>)}</select>
+ <input type="search" aria-label="Buscar promoción o Gift Card" placeholder="Buscar por nombre, beneficio o código" value={query} onChange={e=>{setQuery(e.target.value);K('')}}/>
+ <select aria-label="Origen de la eCard" value={key} onChange={e=>K(e.target.value)}><option value="">{matches.length?'Elige una promoción, Gift Card o convenio':'Sin coincidencias'}</option>{matches.map(x=><option disabled={!!x.reason} key={x.key} value={x.key}>{describe(x)}</option>)}</select>
+ {o?.status&&<p>El canje estará disponible cuando se active en el PDV y comience la vigencia.</p>}
  {o&&<form key={key} onSubmit={issue}><select value={String(personal)} onChange={e=>P(e.target.value==='true')}><option value="true">Personal</option><option value="false">Al portador</option></select>
  {personal?<><input required name="name" placeholder="Nombre y apellido"/><input required name="dni" pattern="[0-9]{10}" placeholder="Cédula"/><label><input type="checkbox" name="fallback"/> Permitir canje con cédula sin código</label></>:<label>Tarjetas a emitir<input name="count" type="number" min="1" max="500" defaultValue="1"/></label>}
  <b>Un consumo entrega un beneficio completo</b>
- {o.items.map((x,i)=><label key={i}><input defaultChecked name="item" type="checkbox" value={i}/> {x.label} · {x.title} · {x.places.length} PDV</label>)}
+ {o.items.map((x,i)=><label key={i}><input disabled={!x.places.length||x.endsOn<o.start} defaultChecked={!!x.places.length&&x.endsOn>=o.start} name="item" type="checkbox" value={i}/> {x.label} · {x.title} {x.code} · {x.places.length} PDV</label>)}
  <div className="bpRow">{[['start','Inicio',o.start],['end','Fin',o.end],['total','Consumos',1],['limit','Máximo diario',1]].map(([name,label,v])=><label key={name}>{label}<input required name={name} type={typeof v==='number'?'number':'date'} min={typeof v==='number'?1:o.start} max={typeof v==='number'?10000:o.end} defaultValue={v}/></label>)}</div>
  <label><input type="checkbox" name="expire"/> Perder cupos diarios sin usar (un cupo completo por día)</label>
  <button disabled={busy} className="bpCTA">Generar Bogati Pass</button></form>}</section>}

@@ -113,3 +113,17 @@ test('Supabase simulado rechaza doble confirmación con la misma revisión',asyn
  assert.equal(results.filter(r=>r.status==='fulfilled').length,1)
  assert.equal(await passCloud(s=>s.cards[0].log.length,request),1)
 })
+import {issuanceCatalog} from './pass.mjs'
+test('Gift Card aprobada admite emisión pero la versión anterior no habilita canjes',()=>{
+ const now=Date.parse('2026-12-01T18:00Z'),start='2026-12-01',end='2026-12-30'
+ const details={title:'Regalo',startsOn:start,endsOn:end,pdvIds:['a'],benefits:[{id:'b',title:'Copa',code:'COPA'}]}
+ const records=[{id:'r',versions:[{number:2,state:'approved',details}]}]
+ const offers=issuanceCatalog(records,[{id:'a'}],new Date(now),true)
+ const s={cards:[],grants:[]},ctx={master:true,now,secret:'test',offers}
+ const [card]=execute(s,{op:'issue',key:'r/2',personal:false,ids:[offers[0].items[0].id],start,end,total:30,limit:1,count:1},ctx).issued
+ const view={...card,op:'view'}
+ assert.equal(execute(s,view,{...ctx,offers:[{...offers[0],key:'r/1'}]}).available,0)
+ assert.equal(execute(s,view,ctx).available,1)
+ records[0].versions[0].state='draft'
+ assert.equal(issuanceCatalog(records,[{id:'a'}],new Date(now),false).length,0)
+})
