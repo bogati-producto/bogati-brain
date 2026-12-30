@@ -5,7 +5,7 @@ import {Validate,api,url,date} from './Pass'
 async function download(rows,pins=false){
  const {default:Excel}=await import('exceljs')
  const book=new Excel.Workbook(),sheet=book.addWorksheet('Bogati Pass')
- sheet.columns=(pins?['ID','PIN inicial']:['ID','Desde','Hasta','Consumos','Enlace privado']).map((header,i)=>({header,width:i===4?85:20}))
+ sheet.columns=(pins?['ID','PIN de acceso']:['ID','Desde','Hasta','Consumos','Portal de acceso']).map((header,i)=>({header,width:i===4?85:20}))
  for(const x of rows)sheet.addRow(pins?[x.id,x.pin]:[x.id,x.start,x.end,x.total,{text:url(x.link),hyperlink:url(x.link)}])
  sheet.getRow(1).font={bold:true}
  const a=document.createElement('a')
@@ -13,6 +13,7 @@ async function download(rows,pins=false){
 }
 export default function PassAdmin(){
  const [d,D]=useState(),[key,K]=useState(''),[personal,P]=useState(true),[batch,B]=useState([]),[error,E]=useState(''),[busy,S]=useState(false)
+ const [reset,setReset]=useState(null)
  const [query,setQuery]=useState('')
  const normalize=value=>value.normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase()
  const describe=x=>[x.title,...new Set(x.items.flatMap(i=>[i.title,i.code]).filter(v=>v&&v!==x.title)),x.status].filter(Boolean).join(' · ')
@@ -22,9 +23,10 @@ export default function PassAdmin(){
  S(true);E('')
  try{
  const x=await api({op,...body})
+ if(op==='resetPin'){setReset(x);D(prev=>({...prev,cards:prev.cards.map(c=>c.id===x.id?{...c,link:null}:c)}));return}
  if(x.issued){B(x.issued);K('')}
  D(op==='list'?x:await api({op:'list'}))
- }catch(e){E(e.message)}finally{S(false)}
+ }catch(e){if(op==='resetPin')setReset({id:body.id,error:e.message});else E(e.message)}finally{S(false)}
  }
  useEffect(()=>{api({op:'list'}).then(D).catch(e=>E(e.message))},[])
  function issue(e){
@@ -38,7 +40,7 @@ export default function PassAdmin(){
  <button onClick={()=>download(batch)}>Excel de enlaces</button><button onClick={()=>download(batch,true)}>Excel de PIN</button>
  {batch.length===1&&<p>{batch[0].id} · PIN {batch[0].pin}</p>}
  <button onClick={()=>B([])}>Ya los guardé</button></section>}
- {!batch.length&&<section><h2>Emitir tarjetas</h2>
+ {!batch.length&&<section><h2>Emitir tarjetas</h2><p>Un solo enlace para todas las tarjetas nuevas. Cada una recibe su propio PIN de 8 dígitos.</p><button onClick={()=>navigator.clipboard.writeText(url())}>Copiar enlace común</button>
  <input type="search" aria-label="Buscar promoción o Gift Card" placeholder="Buscar por nombre, beneficio o código" value={query} onChange={e=>{setQuery(e.target.value);K('')}}/>
  <select aria-label="Origen de la eCard" value={key} onChange={e=>K(e.target.value)}><option value="">{matches.length?'Elige una promoción, Gift Card o convenio':'Sin coincidencias'}</option>{matches.map(x=><option disabled={!!x.reason} key={x.key} value={x.key}>{describe(x)}</option>)}</select>
  {o?.status&&<p>El canje estará disponible cuando se active en el PDV y comience la vigencia.</p>}
@@ -48,7 +50,15 @@ export default function PassAdmin(){
  {o.items.map((x,i)=><label key={i}><input disabled={!x.places.length||x.endsOn<o.start} defaultChecked={!!x.places.length&&x.endsOn>=o.start} name="item" type="checkbox" value={i}/> {x.label} · {x.title} {x.code} · {x.places.length} PDV</label>)}
  <Limits offer={o} busy={busy}/></form>}</section>}
  <section><div className="bpRow"><h2>Tarjetas · {d.cards.length}</h2><button onClick={()=>download(d.cards)}>Excel de enlaces</button></div>
- {d.cards.map(c=><div className="bpRow" key={c.id}><strong><a href={'/pass/'+c.link} target="_blank" rel="noreferrer">{c.id} · {c.name||'Al portador'} ↗</a><br/>{c.title}<br/><small>{date(c.start)} – {date(c.end)} · {c.by}</small></strong><span>{c.remaining}/{c.total} restantes</span><button onClick={()=>navigator.clipboard.writeText(url(c.link))}>Copiar enlace</button><button disabled={busy} onClick={()=>run('pause',{id:c.id})}>{c.paused?'Reactivar':'Suspender'}</button></div>)}</section></>}
+ {d.cards.map(c=><div className="bpRow" key={c.id}><strong><a href={url(c.link)} target="_blank" rel="noreferrer">{c.id} · {c.name||'Al portador'} ↗</a><br/>{c.title}<br/><small>{date(c.start)} – {date(c.end)} · {c.by} · {c.link?'Enlace anterior · 4 dígitos':'Portal común · 8 dígitos'}</small></strong><span>{c.remaining}/{c.total} restantes</span><button onClick={()=>navigator.clipboard.writeText(url(c.link))}>Copiar enlace</button>{d.master&&<button disabled={busy||!!reset||!!batch.length} onClick={()=>setReset({id:c.id})}>Restablecer PIN</button>}<button disabled={busy} onClick={()=>run('pause',{id:c.id})}>{c.paused?'Reactivar':'Suspender'}</button>
+ {reset?.id===c.id&&<div className="bpReset" role="status">
+ <strong>{c.id} · {reset.pin?'Nuevo PIN':'¿Restablecer el PIN?'}</strong>
+ {reset.pin?<><output>{reset.pin}</output><p>Guárdalo ahora. No volverá a mostrarse. Usa el enlace común de Bogati Pass.</p></>:<>
+ <p>Recibirás un PIN de 8 dígitos para el portal común. El acceso anterior y cualquier código de canje pendiente dejarán de funcionar. El saldo y el historial se conservan.</p>
+ {reset.error&&<p role="alert">{reset.error}</p>}
+ <button className="bpCTA" disabled={busy} onClick={()=>run('resetPin',{id:c.id})}>Generar nuevo PIN</button></>}
+ <button disabled={busy} onClick={()=>setReset(null)}>{reset.pin?'Ya lo guardé':'Cancelar'}</button>
+ </div>}</div>)}</section></>}
  {error&&<p role="alert">{error}</p>}
  {d&&<section><div className="bpRow"><h2>Historial de canjes</h2><button onClick={()=>run('list')}>Actualizar</button></div>
  {!d.history.length&&'Todavía no hay canjes.'}

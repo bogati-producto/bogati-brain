@@ -4,7 +4,7 @@ import {Sparkles,Minus,Plus,Copy,X,Hash,IdCard,CheckCircle2} from 'lucide-react'
 import './pass.css'
 const sum=q=>q.reduce((a,b)=>a+b,0)
 const date=d=>d?.split('-').reverse().join('/')
-const url=t=>location.origin+'/pass/'+t
+const url=t=>t?location.origin+'/pass/'+t:location.hostname.endsWith('localhost')||location.hostname==='127.0.0.1'?location.protocol+'//giftcard.localhost:'+location.port+'/':'https://giftcard.bogati.ec/'
 async function api(body){
  const res=await fetch('/api/recipes/pass',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)})
  const data=await res.json().catch(()=>({error:'Recarga Brain y vuelve a ingresar.'}))
@@ -33,15 +33,15 @@ export function Wallet({link}){
  <div className="bpSwirl" aria-hidden="true"/>
  <footer><small>{d?.id||'BOGATI  /  GIFT CARD'}</small><h2>{d?.title||'Un regalo para ti'}</h2>
  {d&&<div>{d.name||'Al portador'} · Hasta {date(d.end)}</div>}</footer></div>
- {!d?<form onSubmit={e=>{e.preventDefault();run('view')}}><h2>Abre tu tarjeta</h2><input aria-label="PIN" autoComplete="off" type="password" placeholder="PIN de 4 dígitos" inputMode="numeric" pattern="[0-9]{4}" required maxLength={4} value={pin} onChange={e=>P(e.target.value)}/><button className="bpCTA">Ver mi beneficio</button></form>:<>
+ {!d?<form onSubmit={e=>{e.preventDefault();run('view')}}><h2>Abre tu tarjeta</h2><input aria-label="PIN" autoComplete="off" type="password" placeholder={link?"PIN de 4 dígitos":"PIN de 8 dígitos"} inputMode="numeric" pattern={link?"[0-9]{4}":"[0-9]{8}"} required maxLength={link?4:9} value={pin} onChange={e=>P(e.target.value.replace(/\D/g,"").slice(0,link?4:8))}/><button className="bpCTA">Ver mi beneficio</button></form>:<>
  <section><div className="bpMetrics">{[[d.available,'Hoy'],[d.remaining,'Restantes'],[d.spent,'Canjeados'],[d.lost,'Perdidos']].map(([n,l])=><div key={l}><b>{n}</b>{l}</div>)}</div>
- <small>{d.name?'Presenta tu cédula física. ':'Puedes compartir el enlace y el PIN por separado. '}{d.expire?'Los cupos diarios vencen cada noche.':'El saldo se conserva hasta el vencimiento.'}</small></section>
+ <small>{d.name?'Presenta tu cédula física. ':'Comparte el PIN solo con quien pueda usar la tarjeta. '}{d.expire?'Los cupos diarios vencen cada noche.':'El saldo se conserva hasta el vencimiento.'}</small></section>
  <section className="bpActions">{d.code?<><h2>{d.code.reserved?'En validación en caja':clock>0?'Muestra este código en caja':'Código vencido'}</h2>
  {clock>0?<div className="bpNumber">{d.code.value} <small>{clock} s</small></div>:<button className="bpCTA" onClick={()=>run('generate')}>Generar otro código</button>}
  {q.map((n,i)=>n>0&&<p key={i}>{n} × {d.labels[i]}</p>)}
  <button className="bpCTA" onClick={()=>run('view')}>Actualizar saldo</button>
  {!d.code.reserved&&<button onClick={()=>run('cancel')}>Cancelar código</button>}</>:<>
- <h2>{d.available?'¿Qué quieres disfrutar?':d.paused?'Tarjeta suspendida':'Sin canjes disponibles ahora'}</h2>
+ <h2>{d.available?'¿Qué quieres disfrutar?':d.reason||'Sin canjes disponibles ahora'}</h2>
  {!!d.available&&<><Quantities data={d} q={q} set={Q}/><button className="bpCTA" disabled={!sum(q)} onClick={()=>run('generate')}>Generar código · {sum(q)} de {d.available}</button></>}
  <button onClick={()=>run('view')}>Actualizar</button>
  </>}</section>

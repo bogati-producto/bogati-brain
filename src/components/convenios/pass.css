@@ -85,3 +85,7 @@
 .bpPlan p{margin:4px 0}
 .bp .bpPlan button{font-size:13px;padding:6px 10px;margin-right:6px}
 .bpAdmin button.bpCTA:disabled{opacity:.5;cursor:not-allowed}
+.bpReset{flex-basis:100%;padding:16px;background:#fff4e6;border-radius:14px}
+.bpReset output{display:block;font-size:30px;font-weight:800;letter-spacing:.2em;color:#923100}
+.bpReset p{margin:6px 0}
+.bpReset button+button{margin-left:8px}

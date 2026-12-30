@@ -59,6 +59,20 @@ export function issuanceCatalog(records,directory,now,master){
  }
  return result
 }
+const pinKey=(secret,pin)=>createHmac('sha256',secret).update('pass-v2:'+pin).digest('hex')
+export function findPass(cards,b,secret){
+ if(typeof b.pin!=='string')return
+ if(/^\d{8}$/.test(b.pin)){
+  const digest=pinKey(secret,b.pin)
+  return cards.find(c=>c.portal&&c.pin===digest)
+ }
+ if(/^\d{4}$/.test(b.pin)&&/^[a-f0-9]{48}$/.test(b.link))return cards.find(c=>!c.portal&&c.link===b.link)
+}
+function newPin(cards,secret){
+ let pin
+ do{pin=digits(8)}while(findPass(cards,{pin},secret))
+ return pin
+}
 export function execute(s,b,ctx){
  const {email,master,pdv,scope=[],offers=[],now=Date.now(),secret,users=[]}=ctx
  const date=offerClock(new Date(now)).date
@@ -76,7 +90,7 @@ export function execute(s,b,ctx){
  const summary=c=>({id:c.id,title:c.title,name:c.name,start:c.start,end:c.end,paused:c.paused,total:c.total,limit:c.limit,...balance(c,date)})
  if(op==='list'){
  check(admin||pdv||scope.length,'Sin permiso para emitir tarjetas.')
- return {admin,master,cashier:!!pdv,users:master?users:[],grants:master?users.filter(e=>s.grants.includes(grantKey(e))):[],offers:admin?offers:[],cards:admin?list.map(c=>({...summary(c),link:c.link,by:c.by})):[],history:list.flatMap(c=>c.log.filter(x=>admin||x.place===pdv||scope.includes(x.place)).map(x=>({...x,card:c.id,items:c.items.map(i=>i.label)}))).sort((a,b)=>b.at-a.at)}
+ return {admin,master,cashier:!!pdv,users:master?users:[],grants:master?users.filter(e=>s.grants.includes(grantKey(e))):[],offers:admin?offers:[],cards:admin?list.map(c=>({...summary(c),link:c.portal?null:c.link,by:c.by})):[],history:list.flatMap(c=>c.log.filter(x=>admin||x.place===pdv||scope.includes(x.place)).map(x=>({...x,card:c.id,items:c.items.map(i=>i.label)}))).sort((a,b)=>b.at-a.at)}
  }
  if(op==='issue'){
  check(admin,'Sin permiso')
@@ -92,11 +106,25 @@ export function execute(s,b,ctx){
  check(!personal||count===1&&typeof b.dni==='string'&&/^\d{10}$/.test(b.dni)&&b.name.trim().length>=3,'Completa nombre y cédula de 10 dígitos')
  const issued=[]
  for(let n=0;n<count;n++){
- const pin=digits(4),link=token(),id='BGP-'+String(list.length+1).padStart(6,'0')
- const c={id,link,pin:hash(link,pin),name:personal?b.name.trim():'',dni:personal?b.dni:'',fallback:personal&&b.fallback,by:email,key:o.key,title:o.title,items,total,limit,start,end,expire:b.expire,log:[]}
+ const pin=newPin(list,secret),link=null,id='BGP-'+String(list.length+1).padStart(6,'0')
+ const c={id,link,portal:true,pin:pinKey(secret,pin),name:personal?b.name.trim():'',dni:personal?b.dni:'',fallback:personal&&b.fallback,by:email,key:o.key,title:o.title,items,total,limit,start,end,expire:b.expire,log:[]}
  list.unshift(c);issued.push({id,link,pin,start,end,total})
  }
  return {issued}
+ }
+ if(op==='resetPin'){
+  check(master&&email,'Solo Coordinación puede restablecer el PIN.')
+  const c=list.find(x=>x.id===b.id)
+  check(c,'Tarjeta no encontrada.')
+  const pin=newPin(list,secret)
+  c.portal=true
+  c.link=null
+  c.pin=pinKey(secret,pin)
+  delete c.code
+  delete c.failures
+  delete c.retryAt
+  ;(c.pinChanges??=[]).push({at:now,email})
+  return {id:c.id,pin}
  }
  if(op==='pause'||op==='void'){
  const c=list.find(x=>x.id===b.id)
@@ -116,16 +144,24 @@ export function execute(s,b,ctx){
  if(!client&&op!=='lookup')check(['release','confirm'].includes(op)&&typeof b.lock==='string'&&b.lock.length===48)
  if(op==='lookup')check(b.dni?/^\d{10}$/.test(b.dni):/^\d{6}$/.test(b.code),'Revisa el código o la cédula')
  if(!client)check(place&&email,'Esta cuenta no tiene un PDV activo asignado')
- const candidates=list.filter(c=>client?c.link===b.link:op==='lookup'&&b.dni?c.fallback&&c.items.some(i=>i.places.includes(place))&&c.dni===b.dni&&(!b.id||c.id===b.id):c.code&&c.code.until>now&&(op==='lookup'?c.code.value===b.code:c.code.lock===b.lock&&c.code.owner===cashier))
+ const candidates=client?[findPass(list,b,secret)]:list.filter(c=>op==='lookup'&&b.dni?c.fallback&&c.items.some(i=>i.places.includes(place))&&c.dni===b.dni&&(!b.id||c.id===b.id):c.code&&c.code.until>now&&(op==='lookup'?c.code.value===b.code:c.code.lock===b.lock&&c.code.owner===cashier))
  if(candidates.length>1&&op==='lookup'&&b.dni)return {choices:candidates.map(summary)}
  const c=candidates[0]
- check(c,'Código inválido, vencido o ya utilizado')
- if(client)check(/^\d{4}$/.test(b.pin)&&c.pin===hash(c.link,b.pin),'PIN incorrecto')
+ check(c,client?'PIN incorrecto':'Código inválido, vencido o ya utilizado')
+ if(client&&!c.portal)check(/^\d{4}$/.test(b.pin)&&c.pin===hash(c.link,b.pin),'PIN incorrecto')
  if(c.code?.until<=now||c.code?.date!==date){check(client||b.dni,'Código vencido');delete c.code}
  const active=offers.filter(o=>o.key.split('/')[0]===c.key.split('/')[0]&&Number(o.key.split('/')[1])>=Number(c.key.split('/')[1]))
  const options=c.items.map(i=>offerAvailability(i,new Date(now)).status==='active'&&i.places.some(p=>(client||place===p)&&active.some(o=>o.items.some(j=>j.places.includes(p)))))
  const info={...summary(c),last:c.dni.slice(-4),options,labels:c.items.map(i=>i.label),expire:c.expire}
  if(!options.some(Boolean))info.available=0
+ if(client&&!info.available){
+  const schedule=c.items.map(i=>offerAvailability(i,new Date(now)))
+  info.reason=c.paused?'Tarjeta suspendida':date<c.start?'Disponible desde el '+c.start.split('-').reverse().join('/'):
+   date>c.end?'Tarjeta vencida':!info.remaining?'Sin saldo disponible':
+   !schedule.some(x=>x.status==='active')?schedule.find(x=>x.status==='later')?.label||'Fuera de la vigencia del beneficio':
+   !options.some(Boolean)?'La promoción aún no está activa en ningún PDV de esta tarjeta.':
+   'Ya alcanzaste el máximo de canjes de hoy.'
+ }
  const validate=q=>check(Array.isArray(q)&&q.length===options.length&&q.every((n,i)=>Number.isSafeInteger(n)&&n>=0&&(!n||options[i]))&&sum(q)>0&&sum(q)<=info.available,'Revisa los productos, el PDV y el límite disponible')
  if(client){
  if(op!=='view'){

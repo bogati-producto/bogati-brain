@@ -123,6 +123,10 @@ test('Gift Card aprobada admite emisión pero la versión anterior no habilita c
  const [card]=execute(s,{op:'issue',key:'r/2',personal:false,ids:[offers[0].items[0].id],start,end,total:30,limit:1,count:1},ctx).issued
  const view={...card,op:'view'}
  assert.equal(execute(s,view,{...ctx,offers:[{...offers[0],key:'r/1'}]}).available,0)
+ const pending=execute(s,view,{...ctx,offers:[]})
+ assert.equal(pending.available,0)
+ assert.match(pending.reason,/no está activa/)
+ assert.equal(pending.remaining,30)
  assert.equal(execute(s,view,ctx).available,1)
  records[0].versions[0].state='draft'
  assert.equal(issuanceCatalog(records,[{id:'a'}],new Date(now),false).length,0)
@@ -151,4 +155,46 @@ test('Enero de 2027 permite 30 consumos en 31 días con un día de flexibilidad'
  assert.equal(view(30).remaining,1)
  assert.throws(()=>run('issue',{...body,total:32},who),/caben 31/)
  assert.throws(()=>run('issue',{...body,limit:0},who),/máximo diario/)
+})
+test('Solo Coordinación cambia el PIN, invalida la reserva y conserva los consumos',()=>{
+ const {run,credentials,card}=setup()
+ const generate=()=>run('generate',{...credentials,q:[1,0]}).code.value
+ const {lock}=run('lookup',{code:generate()})
+ run('confirm',{lock,q:[1,0]})
+ const reserved=run('lookup',{code:generate()})
+ const log=structuredClone(card.log)
+ const body={id:card.id}
+ assert.throws(()=>run('resetPin',body,{master:false}),/Coordinación/)
+ card.failures=5
+ card.retryAt=Date.now()
+ const {pin}=run('resetPin',body)
+ assert.match(pin,/^[0-9]{8}$/)
+ assert.notEqual(pin,credentials.pin)
+ assert.notEqual(card.pin,pin)
+ assert.equal(card.failures,undefined)
+ assert.equal(card.retryAt,undefined)
+ assert.throws(()=>run('view',credentials),/PIN incorrecto/)
+ assert.throws(()=>run('confirm',{lock:reserved.lock,q:[1,0]}))
+ assert.equal(run('view',{...credentials,pin}).remaining,29)
+ assert.deepEqual(card.log,log)
+ assert.equal(card.pinChanges[0].email,'owner')
+})
+import {createHmac} from 'node:crypto'
+test('Una tarjeta anterior conserva el acceso hasta migrar al portal mediante restablecimiento',()=>{
+ const {run,card,ctx}=setup()
+ const link='a'.repeat(48),pin='1234'
+ delete card.portal
+ card.link=link
+ card.pin=createHmac('sha256',ctx.secret).update(link+':'+pin).digest('hex')
+ assert.throws(()=>run('view',{pin}))
+ const before=run('view',{pin,link})
+ const next=run('resetPin',{id:card.id})
+ assert.throws(()=>run('view',{pin,link}))
+ assert.equal(run('view',{pin:next.pin}).remaining,before.remaining)
+})
+test('Una emisión múltiple genera PIN distintos y cada PIN identifica su propia tarjeta',()=>{
+ const {run}=setup()
+ const {issued}=run('issue',{key:'offer/1',ids:[1],personal:false,count:15,total:1,limit:1,start,end})
+ assert.equal(new Set(issued.map(x=>x.pin)).size,15)
+ for(const {id,pin} of issued)assert.equal(run('view',{pin}).id,id)
 })
