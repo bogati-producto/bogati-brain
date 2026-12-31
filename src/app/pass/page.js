@@ -3,7 +3,7 @@ import {Wallet} from '@/components/convenios/Pass'
 const title='Tu Gift Card Bogati'
 const description='¡Tienes un regalo! Ingresa tu PIN de 8 dígitos para descubrir tu beneficio.'
 const url='https://giftcard.bogati.ec/'
-const image=url+'gift-card-bogati.jpg'
+const image='https://bogati-brain.vercel.app/gift-card-bogati.jpg'
 
 export const metadata={
  title,description,
